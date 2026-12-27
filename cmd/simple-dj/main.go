@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/alexflint/go-arg"
 	"github.com/lmittmann/tint"
@@ -108,7 +109,28 @@ func main() {
 	}
 
 	slog.InfoContext(ctx, "Library entries.", "entries", len(entries))
-	for _, entry := range entries {
-		slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
+	/*
+		for _, entry := range entries {
+			slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
+		}
+	*/
+
+	results, err := library.Search(simpledj.SearchInput{
+		Tags: []string{
+			"West Coast Swing",
+		},
+		MinBPM:      50,
+		MaxBPM:      79,
+		MaxDuration: 3 * time.Minute,
+		Query:       "",
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "Failed to search library.", "err", err)
+		os.Exit(1)
+	}
+
+	slog.InfoContext(ctx, "Search results.", "results", len(results))
+	for _, result := range results {
+		slog.InfoContext(ctx, "Result.", "path", result.Path, "title", result.Title, "duration", result.Duration, "tags", result.Tags, "bpm", result.BPM)
 	}
 }
