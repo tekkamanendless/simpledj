@@ -10,7 +10,10 @@ type Jukebox interface {
 	Next() error
 	Previous() error
 
+	// CurrentQueuePosition returns the current position in the queue.
+	// If no position has been selected, or if the queue has fully completed, then this will return -1.
 	CurrentQueuePosition() int
+	// Queue returns a copy of the current queue.
 	Queue() []LibraryEntry
 
 	AddToQueue(entries ...LibraryEntry) error
