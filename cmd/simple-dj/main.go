@@ -355,7 +355,7 @@ func main() {
 		time.Sleep(2 * time.Second)
 	}
 
-	time.Sleep(10 * time.Minute)
+	select {} // Keep the main thread alive.
 
 	slog.InfoContext(ctx, "Stopping jukebox.")
 	err = jukebox.Stop()
