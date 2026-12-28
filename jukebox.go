@@ -10,8 +10,8 @@ type Jukebox interface {
 	Next() error
 	Previous() error
 
-	CurrentQueuePosition() (int, error)
-	Queue() ([]LibraryEntry, error)
+	CurrentQueuePosition() int
+	Queue() []LibraryEntry
 
 	AddToQueue(entries ...LibraryEntry) error
 	RemoveFromQueue(index int) error
