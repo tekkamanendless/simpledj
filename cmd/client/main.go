@@ -93,6 +93,21 @@ func (ap *audioPanel) handle(event tcell.Event) (changed, quit bool) {
 			return false, true
 		}
 
+		switch event.Key() {
+		case tcell.KeyLeft:
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+			return false, false
+		case tcell.KeyRight:
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+			return false, false
+		case tcell.KeyUp:
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/previous", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+			return false, false
+		case tcell.KeyDown:
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/next", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+			return false, false
+		}
+
 		if event.Key() != tcell.KeyRune {
 			return false, false
 		}
@@ -108,27 +123,27 @@ func (ap *audioPanel) handle(event tcell.Event) (changed, quit bool) {
 
 		case 'q', 'w':
 			if event.Rune() == 'q' {
-				ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek", nil, nil)
+				ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 			}
 			if event.Rune() == 'w' {
-				ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek", nil, nil)
+				ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 			}
 			return false, false
 
 		case 'a':
-			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/volume", nil, nil)
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/volume", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 			return false, false
 
 		case 's':
-			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/volume", nil, nil)
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/volume", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 			return false, false
 
 		case 'z':
-			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/speed", nil, nil)
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/speed", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 			return false, false
 
 		case 'x':
-			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/speed", nil, nil)
+			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/speed", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 			return false, false
 		}
 	}

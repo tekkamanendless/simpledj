@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"github.com/tekkamanendless/restfulwrapper"
 	"github.com/tekkamanendless/simpledj"
@@ -58,6 +59,57 @@ type StopMeta struct {
 
 func (m *APIJukebox) Stop(ctx context.Context, meta StopMeta) error {
 	err := m.Jukebox.Stop()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type NextMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_ string `api:"httppath:/next"`
+}
+
+func (m *APIJukebox) Next(ctx context.Context, meta NextMeta) error {
+	err := m.Jukebox.Next()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type PreviousMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_ string `api:"httppath:/previous"`
+}
+
+func (m *APIJukebox) Previous(ctx context.Context, meta PreviousMeta) error {
+	err := m.Jukebox.Previous()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type SeekMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_        string   `api:"httppath:/seek"`
+	Duration Duration `api:"query:duration"`
+}
+
+type Duration time.Duration
+
+func (d *Duration) ParseString(input string) error {
+	duration, err := time.ParseDuration(input)
+	if err != nil {
+		return err
+	}
+	*d = Duration(duration)
+	return nil
+}
+
+func (m *APIJukebox) Seek(ctx context.Context, meta SeekMeta) error {
+	err := m.Jukebox.Skip(time.Duration(meta.Duration))
 	if err != nil {
 		return err
 	}
