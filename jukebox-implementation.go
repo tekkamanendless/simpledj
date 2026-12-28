@@ -50,7 +50,9 @@ type jukeboxImplementation struct {
 
 	queue                []LibraryEntry
 	currentQueuePosition int
-	volume               int
+
+	volume float64
+	speed  float64
 }
 
 var _ Jukebox = (*jukeboxImplementation)(nil)
@@ -58,7 +60,8 @@ var _ Jukebox = (*jukeboxImplementation)(nil)
 type JukeboxConfig struct {
 	SampleRate    beep.SampleRate
 	EventCallback func(event string, tags ...EventTag)
-	Volume        int
+	Volume        float64
+	Speed         float64
 }
 
 func NewJukebox(config JukeboxConfig) (Jukebox, error) {
@@ -70,9 +73,27 @@ func NewJukebox(config JukeboxConfig) (Jukebox, error) {
 		},
 		currentQueuePosition: -1,
 		volume:               config.Volume,
+		speed:                config.Speed,
+	}
+	if j.volume < 0.0 {
+		j.volume = 0.0
+	}
+	if j.volume > 1.0 {
+		j.volume = 1.0
+	}
+	if j.speed <= 0.0 {
+		j.speed = 1.0
 	}
 
 	return j, nil
+}
+
+func (j *jukeboxImplementation) CurrentPosition() time.Duration {
+	return j.currentPosition
+}
+
+func (j *jukeboxImplementation) CurrentLength() time.Duration {
+	return j.currentLength
 }
 
 func (j *jukeboxImplementation) CurrentQueuePosition() int {
@@ -262,12 +283,21 @@ func (j *jukeboxImplementation) Skip(duration time.Duration) error {
 	return nil
 }
 
-func (j *jukeboxImplementation) Volume() int {
+func (j *jukeboxImplementation) Volume() float64 {
 	return j.volume
 }
 
-func (j *jukeboxImplementation) SetVolume(volume int) error {
+func (j *jukeboxImplementation) SetVolume(volume float64) error {
 	j.volume = volume
+	return nil
+}
+
+func (j *jukeboxImplementation) Speed() float64 {
+	return j.speed
+}
+
+func (j *jukeboxImplementation) SetSpeed(speed float64) error {
+	j.speed = speed
 	return nil
 }
 

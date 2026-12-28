@@ -12,6 +12,39 @@ type APIJukebox struct {
 	Jukebox simpledj.Jukebox
 }
 
+type StatusMeta struct {
+	restfulwrapper.HTTPMethodGET
+	_ string `api:"httppath:/status"`
+}
+
+type StatusOutput struct {
+	IsPlaying            bool          `json:"is_playing"`
+	CurrentQueuePosition int           `json:"current_queue_position"`
+	QueueLength          int           `json:"queue_length"`
+	CurrentSongTitle     string        `json:"current_song_title"`
+	CurrentPosition      time.Duration `json:"current_position"`
+	CurrentLength        time.Duration `json:"current_length"`
+	Volume               float64       `json:"volume"`
+	Speed                float64       `json:"speed"`
+}
+
+func (m *APIJukebox) Status(ctx context.Context, meta StatusMeta) (output StatusOutput, err error) {
+	currentQueuePosition := m.Jukebox.CurrentQueuePosition()
+	queue := m.Jukebox.Queue()
+
+	output.IsPlaying = !m.Jukebox.IsPaused()
+	output.CurrentQueuePosition = m.Jukebox.CurrentQueuePosition()
+	output.QueueLength = len(m.Jukebox.Queue())
+	if currentQueuePosition >= 0 && currentQueuePosition < len(queue) {
+		output.CurrentSongTitle = queue[currentQueuePosition].Title
+	}
+	output.CurrentPosition = m.Jukebox.CurrentPosition()
+	output.CurrentLength = m.Jukebox.CurrentLength()
+	output.Volume = m.Jukebox.Volume()
+	output.Speed = m.Jukebox.Speed()
+	return output, nil
+}
+
 type PlayMeta struct {
 	restfulwrapper.HTTPMethodPOST
 	_ string `api:"httppath:/play"`

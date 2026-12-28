@@ -19,6 +19,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/tekkamanendless/restapiclient"
 	"github.com/tekkamanendless/simpledj"
+	"github.com/tekkamanendless/simpledj/api"
 	"github.com/tmaxmax/go-sse"
 )
 
@@ -81,7 +82,12 @@ func (ap *audioPanel) draw(screen tcell.Screen) {
 	drawTextLine(screen, 0, 7, "Speed    (Z/X):", mainStyle)
 	drawTextLine(screen, 16, 7, speedStatus, statusStyle)
 
-	drawTextLine(screen, 0, 8, "Queue: "+fmt.Sprintf("%v / %v", ap.jukeboxModel.CurrentQueuePosition, ap.jukeboxModel.QueueLength), mainStyle)
+	queuePosition := ap.jukeboxModel.CurrentQueuePosition
+	if queuePosition >= 0 {
+		queuePosition++
+	}
+	queueLength := ap.jukeboxModel.QueueLength
+	drawTextLine(screen, 0, 8, "Queue: "+fmt.Sprintf("%v / %v", queuePosition, queueLength), mainStyle)
 }
 
 func (ap *audioPanel) handle(event tcell.Event) (changed, quit bool) {
@@ -89,11 +95,9 @@ func (ap *audioPanel) handle(event tcell.Event) (changed, quit bool) {
 
 	switch event := event.(type) {
 	case *tcell.EventKey:
-		if event.Key() == tcell.KeyESC {
-			return false, true
-		}
-
 		switch event.Key() {
+		case tcell.KeyESC:
+			return false, true
 		case tcell.KeyLeft:
 			ap.client.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 			return false, false
@@ -211,6 +215,24 @@ func main() {
 	jukeboxModel := JukeboxModel{}
 	restClient := restapiclient.New(restapiclient.OptionBaseURL(fmt.Sprintf("http://localhost:%d", args.Port)))
 
+	{
+		var status api.StatusOutput
+		err := restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
+		} else {
+			jukeboxModel.IsPlaying = status.IsPlaying
+			jukeboxModel.CurrentQueuePosition = status.CurrentQueuePosition
+			jukeboxModel.QueueLength = status.QueueLength
+			jukeboxModel.CurrentSongTitle = status.CurrentSongTitle
+			jukeboxModel.CurrentPosition = status.CurrentPosition
+			jukeboxModel.CurrentLength = status.CurrentLength
+			jukeboxModel.Volume = status.Volume
+			jukeboxModel.Speed = status.Speed
+		}
+	}
+
+	modelUpdateChannel := make(chan struct{})
 	go func() {
 		sseClient := sse.Client{
 			HTTPClient: &http.Client{},
@@ -228,6 +250,7 @@ func main() {
 		}
 		conn := sseClient.NewConnection(r)
 
+		eventCount := 0
 		conn.SubscribeMessages(func(ev sse.Event) {
 			var jukeboxEvent simpledj.Event
 			err := json.Unmarshal([]byte(ev.Data), &jukeboxEvent)
@@ -249,6 +272,8 @@ func main() {
 			case simpledj.EventSongChanged:
 				for _, tag := range jukeboxEvent.Tags {
 					switch tag.Name {
+					case "position":
+						jukeboxModel.CurrentQueuePosition = int(tag.Value.(float64))
 					case "title":
 						jukeboxModel.CurrentSongTitle = tag.Value.(string)
 					}
@@ -263,6 +288,28 @@ func main() {
 					}
 				}
 			}
+
+			if eventCount%200 == 0 {
+				{
+					var status api.StatusOutput
+					err := restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
+					if err != nil {
+						slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
+					} else {
+						jukeboxModel.IsPlaying = status.IsPlaying
+						jukeboxModel.CurrentQueuePosition = status.CurrentQueuePosition
+						jukeboxModel.QueueLength = status.QueueLength
+						jukeboxModel.CurrentSongTitle = status.CurrentSongTitle
+						jukeboxModel.CurrentPosition = status.CurrentPosition
+						jukeboxModel.CurrentLength = status.CurrentLength
+						jukeboxModel.Volume = status.Volume
+						jukeboxModel.Speed = status.Speed
+					}
+				}
+			}
+			eventCount++
+
+			modelUpdateChannel <- struct{}{}
 		})
 
 		if err := conn.Connect(); err != nil {
@@ -312,6 +359,10 @@ loop:
 				screen.Show()
 			}
 		case <-seconds:
+			screen.Clear()
+			ap.draw(screen)
+			screen.Show()
+		case <-modelUpdateChannel:
 			screen.Clear()
 			ap.draw(screen)
 			screen.Show()
