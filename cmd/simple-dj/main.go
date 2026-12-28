@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/alexflint/go-arg"
+	"github.com/gopxl/beep/v2"
+	"github.com/gopxl/beep/v2/speaker"
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
 	simpledj "github.com/tekkamanendless/simple-dj"
@@ -102,35 +104,106 @@ func main() {
 		os.Exit(1)
 	}
 
-	entries, err := library.GetEntries()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to get library entries.", "err", err)
-		os.Exit(1)
-	}
+	speaker.Init(beep.SampleRate(44100), beep.SampleRate(44100).N(time.Second/30))
 
-	slog.InfoContext(ctx, "Library entries.", "entries", len(entries))
-	/*
-		for _, entry := range entries {
-			slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
-		}
-	*/
-
-	results, err := library.Search(simpledj.SearchInput{
-		Tags: []string{
-			"West Coast Swing",
-		},
-		MinBPM:      50,
-		MaxBPM:      79,
-		MaxDuration: 3 * time.Minute,
-		Query:       "",
+	jukebox, err := simpledj.NewJukebox(simpledj.JukeboxConfig{
+		Volume: 50,
 	})
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to search library.", "err", err)
+		slog.ErrorContext(ctx, "Failed to create jukebox.", "err", err)
 		os.Exit(1)
 	}
 
-	slog.InfoContext(ctx, "Search results.", "results", len(results))
-	for _, result := range results {
-		slog.InfoContext(ctx, "Result.", "path", result.Path, "title", result.Title, "duration", result.Duration, "tags", result.Tags, "bpm", result.BPM)
+	{
+		if jukebox.IsPaused() {
+			slog.InfoContext(ctx, "Jukebox is paused.")
+		} else {
+			slog.InfoContext(ctx, "Jukebox is not paused.")
+		}
+
+		queue, err := jukebox.Queue()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to get jukebox queue.", "err", err)
+			os.Exit(1)
+		}
+		slog.InfoContext(ctx, "Jukebox queue.", "queue", len(queue))
+		for _, entry := range queue {
+			slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
+		}
+	}
+
+	{
+		entries, err := library.GetEntries()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to get library entries.", "err", err)
+			os.Exit(1)
+		}
+
+		slog.InfoContext(ctx, "Library entries.", "entries", len(entries))
+		/*
+			for _, entry := range entries {
+				slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
+			}
+		*/
+	}
+
+	{
+		results, err := library.Search(simpledj.SearchInput{
+			Tags: []string{
+				"West Coast Swing",
+			},
+			MinBPM:      50,
+			MaxBPM:      79,
+			MaxDuration: 3 * time.Minute,
+			Query:       "",
+		})
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to search library.", "err", err)
+			os.Exit(1)
+		}
+
+		slog.InfoContext(ctx, "Search results.", "results", len(results))
+		for _, result := range results {
+			slog.InfoContext(ctx, "Result.", "path", result.Path, "title", result.Title, "duration", result.Duration, "tags", result.Tags, "bpm", result.BPM)
+
+			err := jukebox.AddToQueue(result)
+			if err != nil {
+				slog.ErrorContext(ctx, "Failed to add to jukebox queue.", "err", err)
+				os.Exit(1)
+			}
+		}
+	}
+
+	{
+		queue, err := jukebox.Queue()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to get jukebox queue.", "err", err)
+			os.Exit(1)
+		}
+		slog.InfoContext(ctx, "Jukebox queue.", "queue", len(queue))
+		for _, entry := range queue {
+			slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
+		}
+	}
+
+	err = jukebox.Play()
+	if err != nil {
+		slog.ErrorContext(ctx, "Failed to play jukebox.", "err", err)
+		os.Exit(1)
+	}
+
+	time.Sleep(10 * time.Second)
+
+	err = jukebox.Pause()
+	if err != nil {
+		slog.ErrorContext(ctx, "Failed to pause jukebox.", "err", err)
+	}
+
+	time.Sleep(10 * time.Second)
+
+	err = jukebox.Stop()
+	if err != nil {
+		slog.ErrorContext(ctx, "Failed to stop jukebox.", "err", err)
+		os.Exit(1)
 	}
 }

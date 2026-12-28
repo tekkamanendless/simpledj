@@ -2,12 +2,6 @@ package simpledj
 
 import "time"
 
-type LibraryConfig struct {
-	Directory  string
-	Extensions []string
-	Tags       []string
-}
-
 type LibraryEntry struct {
 	Path     string
 	Title    string

@@ -101,6 +101,12 @@ func (l *libraryImplementation) Search(input SearchInput) ([]LibraryEntry, error
 	return results, nil
 }
 
+type LibraryConfig struct {
+	Directory  string
+	Extensions []string
+	Tags       []string
+}
+
 func NewLibrary(config LibraryConfig) (Library, error) {
 	library := &libraryImplementation{
 		entries: []LibraryEntry{},
