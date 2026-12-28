@@ -14,13 +14,25 @@ import (
 	"github.com/gopxl/beep/v2"
 	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/speaker"
-	"github.com/tekkamanendless/simple-dj/iohelper"
+	"github.com/tekkamanendless/simpledj/iohelper"
 )
 
-type EventTag struct {
-	Name  string
-	Value any
+type Event struct {
+	Type string     `json:"type"`
+	Tags []EventTag `json:"tags"`
 }
+
+type EventTag struct {
+	Name  string `json:"name"`
+	Value any    `json:"value"`
+}
+
+const (
+	EventPositionChanged = "position_changed"
+	EventSongChanged     = "song_changed"
+	EventQueueChanged    = "queue_changed"
+	EventPlayingChanged  = "playing_changed"
+)
 
 type jukeboxImplementation struct {
 	sampleRate    beep.SampleRate
@@ -31,7 +43,8 @@ type jukeboxImplementation struct {
 	currentResampleStream beep.Streamer
 	currentOriginalStream beep.StreamSeeker
 	currentOriginalFormat beep.Format
-	currentDuration       time.Duration
+	currentPosition       time.Duration
+	currentLength         time.Duration
 	currentContext        context.Context
 	currentContextCancel  context.CancelFunc
 
@@ -80,7 +93,10 @@ func (j *jukeboxImplementation) notifyEvent(event string, tags ...EventTag) {
 
 func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
 	j.queue = append(j.queue, entries...)
-	j.notifyEvent("queue_changed")
+	j.notifyEvent(EventQueueChanged,
+		EventTag{Name: "position", Value: j.currentQueuePosition},
+		EventTag{Name: "length", Value: len(j.queue)},
+	)
 	return nil
 }
 
@@ -99,7 +115,10 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 		}
 	}
 	j.queue = slices.Delete(j.queue, index, index+1)
-	j.notifyEvent("queue_changed")
+	j.notifyEvent(EventQueueChanged,
+		EventTag{Name: "position", Value: j.currentQueuePosition},
+		EventTag{Name: "length", Value: len(j.queue)},
+	)
 
 	if positionChanged {
 		if j.currentQueuePosition < 0 {
@@ -109,7 +128,6 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 			if err != nil {
 				return fmt.Errorf("error loading song: %w", err)
 			}
-			j.notifyEvent("song_changed")
 		}
 	}
 	return nil
@@ -118,7 +136,10 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 func (j *jukeboxImplementation) ClearQueue() error {
 	j.queue = []LibraryEntry{}
 	j.currentQueuePosition = -1
-	j.notifyEvent("queue_changed")
+	j.notifyEvent(EventQueueChanged,
+		EventTag{Name: "position", Value: j.currentQueuePosition},
+		EventTag{Name: "length", Value: len(j.queue)},
+	)
 	if j.currentResampleStream != nil {
 		// TODO: Stop the current song.
 	}
@@ -141,7 +162,6 @@ func (j *jukeboxImplementation) Next() error {
 	if err != nil {
 		return fmt.Errorf("error loading song: %w", err)
 	}
-	j.notifyEvent("song_changed")
 	return nil
 }
 
@@ -155,7 +175,6 @@ func (j *jukeboxImplementation) Previous() error {
 	if err != nil {
 		return fmt.Errorf("error loading song: %w", err)
 	}
-	j.notifyEvent("song_changed")
 	return nil
 }
 
@@ -186,7 +205,17 @@ func (j *jukeboxImplementation) loadSong(song LibraryEntry) error {
 	j.currentResampleStream = resampledStream
 	j.currentOriginalStream = streamer
 	j.currentOriginalFormat = format
-	j.currentDuration = 0
+	j.currentPosition = 0
+	j.currentLength = j.currentOriginalFormat.SampleRate.D(j.currentOriginalStream.Len()).Truncate(time.Second)
+
+	j.notifyEvent(EventSongChanged,
+		EventTag{Name: "position", Value: j.currentQueuePosition},
+		EventTag{Name: "title", Value: j.queue[j.currentQueuePosition].Title},
+	)
+	j.notifyEvent(EventPositionChanged,
+		EventTag{Name: "position", Value: j.currentPosition},
+		EventTag{Name: "length", Value: j.currentLength},
+	)
 
 	slog.Info("jukeboxImplementation: song loaded.", "song", song)
 	return nil
@@ -222,10 +251,13 @@ func (j *jukeboxImplementation) Skip(duration time.Duration) error {
 	resampledStream := beep.Resample(4, j.currentOriginalFormat.SampleRate, j.sampleRate, j.currentOriginalStream)
 	j.currentResampleStream = resampledStream
 
-	j.currentDuration = j.currentOriginalFormat.SampleRate.D(desiredPosition).Truncate(time.Second)
-	slog.Debug("jukeboxImplementation: currentDuration.", "duration", j.currentDuration)
+	j.currentPosition = j.currentOriginalFormat.SampleRate.D(desiredPosition).Truncate(time.Second)
+	slog.Debug("jukeboxImplementation: currentDuration.", "duration", j.currentPosition)
 
-	j.notifyEvent("position_changed", EventTag{Name: "duration", Value: j.currentDuration})
+	j.notifyEvent(EventPositionChanged,
+		EventTag{Name: "position", Value: j.currentPosition},
+		EventTag{Name: "length", Value: j.currentLength},
+	)
 
 	return nil
 }
@@ -269,7 +301,7 @@ func (j *jukeboxImplementation) Play() error {
 		speaker.Play(&j.controller)
 	}
 
-	j.notifyEvent("playing_changed")
+	j.notifyEvent(EventPlayingChanged)
 
 	slog.Info("jukeboxImplementation: Play completed.")
 	return nil
@@ -285,7 +317,7 @@ func (j *jukeboxImplementation) Pause() error {
 	j.controller.Paused = true
 	speaker.Unlock()
 
-	j.notifyEvent("playing_changed")
+	j.notifyEvent(EventPlayingChanged)
 
 	slog.Info("jukeboxImplementation: Pause completed.")
 	return nil
@@ -306,7 +338,7 @@ func (j *jukeboxImplementation) Stop() error {
 	}
 	speaker.Unlock()
 
-	j.notifyEvent("playing_changed")
+	j.notifyEvent(EventPlayingChanged)
 
 	slog.Info("jukeboxImplementation: Stop completed.")
 	return nil
@@ -365,10 +397,13 @@ func (j *jukeboxImplementation) Stream(samples [][2]float64) (n int, ok bool) {
 		slog.Debug("jukeboxImplementation: stream returned.", "n", n, "ok", ok)
 	}
 
-	previousDuration := j.currentDuration
-	j.currentDuration = j.currentOriginalFormat.SampleRate.D(j.currentOriginalStream.Position()).Truncate(time.Second)
-	if previousDuration != j.currentDuration {
-		j.notifyEvent("position_changed", EventTag{Name: "duration", Value: j.currentDuration})
+	previousDuration := j.currentPosition
+	j.currentPosition = j.currentOriginalFormat.SampleRate.D(j.currentOriginalStream.Position()).Truncate(time.Second)
+	if previousDuration != j.currentPosition {
+		j.notifyEvent(EventPositionChanged,
+			EventTag{Name: "position", Value: j.currentPosition},
+			EventTag{Name: "length", Value: j.currentLength},
+		)
 	}
 
 	if n == 0 && ok == false {

@@ -2,18 +2,25 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/alexflint/go-arg"
+	"github.com/emicklei/go-restful/v3"
 	"github.com/gopxl/beep/v2"
 	"github.com/gopxl/beep/v2/speaker"
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
-	simpledj "github.com/tekkamanendless/simple-dj"
+	"github.com/tekkamanendless/restfulwrapper"
+	"github.com/tekkamanendless/simpledj"
+	"github.com/tekkamanendless/simpledj/api"
+	"github.com/tmaxmax/go-sse"
 )
 
 type Args struct {
@@ -107,10 +114,18 @@ func main() {
 	sampleRate := beep.SampleRate(44100)
 	speaker.Init(sampleRate, sampleRate.N(time.Second/30))
 
+	jukeboxEvents := make(chan simpledj.Event)
+
 	jukebox, err := simpledj.NewJukebox(simpledj.JukeboxConfig{
 		SampleRate: sampleRate,
 		EventCallback: func(event string, tags ...simpledj.EventTag) {
-			slog.InfoContext(ctx, "Jukebox event.", "event", event, "tags", tags)
+			go func() {
+				slog.InfoContext(ctx, "Jukebox event.", "event", event, "tags", tags)
+				jukeboxEvents <- simpledj.Event{
+					Type: event,
+					Tags: tags,
+				}
+			}()
 		},
 		Volume: 50,
 	})
@@ -118,6 +133,53 @@ func main() {
 		slog.ErrorContext(ctx, "Failed to create jukebox.", "err", err)
 		os.Exit(1)
 	}
+
+	go func() {
+		time.Sleep(1 * time.Second)
+		s := &sse.Server{}
+
+		go func() {
+			for jukeboxEvent := range jukeboxEvents {
+				m := &sse.Message{}
+
+				jsonContents, err := json.Marshal(jukeboxEvent)
+				if err != nil {
+					slog.ErrorContext(ctx, "Failed to marshal jukebox event.", "err", err)
+					continue
+				}
+				m.AppendData(string(jsonContents))
+
+				_ = s.Publish(m)
+			}
+		}()
+
+		mux := http.NewServeMux()
+		{
+			webService := restfulwrapper.WebService("/api").
+				Consumes(restful.MIME_JSON).
+				Produces(restful.MIME_JSON)
+			{
+				session := webService.Session()
+				session.Register(ctx, "/v1", &api.API{
+					Jukebox: api.APIJukebox{
+						Jukebox: jukebox,
+					},
+				})
+			}
+
+			container := restful.NewContainer()
+			container.Add(webService.WebService())
+
+			mux.Handle("/", container)
+		}
+		mux.Handle("/sse", s)
+
+		err := http.ListenAndServe(fmt.Sprintf(":%d", args.Port), mux)
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to start web server.", "err", err)
+			os.Exit(1)
+		}
+	}()
 
 	{
 		if jukebox.IsPaused() {
@@ -189,95 +251,99 @@ func main() {
 		os.Exit(1)
 	}
 
-	slog.InfoContext(ctx, "Sleeping for 5 seconds.")
-	time.Sleep(5 * time.Second)
+	if false {
+		slog.InfoContext(ctx, "Sleeping for 5 seconds.")
+		time.Sleep(5 * time.Second)
 
-	err = jukebox.Next()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to next song.", "err", err)
-		os.Exit(1)
-	}
-
-	slog.InfoContext(ctx, "Sleeping for 2 seconds.")
-	time.Sleep(2 * time.Second)
-
-	err = jukebox.Next()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to next song.", "err", err)
-		os.Exit(1)
-	}
-
-	slog.InfoContext(ctx, "Sleeping for 2 seconds.")
-	time.Sleep(2 * time.Second)
-
-	err = jukebox.Pause()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to pause jukebox.", "err", err)
-	}
-
-	slog.InfoContext(ctx, "Sleeping for 5 seconds.")
-	time.Sleep(5 * time.Second)
-
-	position := jukebox.CurrentQueuePosition()
-	slog.InfoContext(ctx, "Current queue position.", "position", position)
-
-	err = jukebox.Play()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to play jukebox.", "err", err)
-		os.Exit(1)
-	}
-
-	err = jukebox.Skip(2*time.Minute + 22*time.Second)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to skip song.", "err", err)
-		os.Exit(1)
-	}
-
-	checkCount := 0
-	for range time.NewTicker(1 * time.Second).C {
-		checkCount++
-		currentPosition := jukebox.CurrentQueuePosition()
-		if checkCount%10 == 0 {
-			slog.InfoContext(ctx, "Checking queue position.", "position", currentPosition)
+		err = jukebox.Next()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to next song.", "err", err)
+			os.Exit(1)
 		}
-		if currentPosition != position {
-			slog.InfoContext(ctx, "Queue position changed.", "position", currentPosition)
-			break
+
+		slog.InfoContext(ctx, "Sleeping for 2 seconds.")
+		time.Sleep(2 * time.Second)
+
+		err = jukebox.Next()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to next song.", "err", err)
+			os.Exit(1)
 		}
-	}
 
-	slog.InfoContext(ctx, "Our song is over.")
+		slog.InfoContext(ctx, "Sleeping for 2 seconds.")
+		time.Sleep(2 * time.Second)
 
-	err = jukebox.Pause()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to pause jukebox.", "err", err)
-	}
-
-	{
-		queue := jukebox.Queue()
-		slog.InfoContext(ctx, "Jukebox queue.", "queue", len(queue))
-		for _, entry := range queue {
-			slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
+		err = jukebox.Pause()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to pause jukebox.", "err", err)
 		}
+
+		slog.InfoContext(ctx, "Sleeping for 5 seconds.")
+		time.Sleep(5 * time.Second)
+
+		position := jukebox.CurrentQueuePosition()
+		slog.InfoContext(ctx, "Current queue position.", "position", position)
+
+		err = jukebox.Play()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to play jukebox.", "err", err)
+			os.Exit(1)
+		}
+
+		err = jukebox.Skip(2*time.Minute + 22*time.Second)
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to skip song.", "err", err)
+			os.Exit(1)
+		}
+
+		checkCount := 0
+		for range time.NewTicker(1 * time.Second).C {
+			checkCount++
+			currentPosition := jukebox.CurrentQueuePosition()
+			if checkCount%10 == 0 {
+				slog.InfoContext(ctx, "Checking queue position.", "position", currentPosition)
+			}
+			if currentPosition != position {
+				slog.InfoContext(ctx, "Queue position changed.", "position", currentPosition)
+				break
+			}
+		}
+
+		slog.InfoContext(ctx, "Our song is over.")
+
+		err = jukebox.Pause()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to pause jukebox.", "err", err)
+		}
+
+		{
+			queue := jukebox.Queue()
+			slog.InfoContext(ctx, "Jukebox queue.", "queue", len(queue))
+			for _, entry := range queue {
+				slog.InfoContext(ctx, "Entry.", "path", entry.Path, "title", entry.Title, "duration", entry.Duration, "tags", entry.Tags, "bpm", entry.BPM)
+			}
+		}
+
+		slog.Info("Sleeping for 2 seconds.")
+		time.Sleep(2 * time.Second)
+
+		err = jukebox.Play()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to play jukebox.", "err", err)
+			os.Exit(1)
+		}
+
+		err = jukebox.RemoveFromQueue(jukebox.CurrentQueuePosition())
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to remove from jukebox queue.", "err", err)
+			os.Exit(1)
+		}
+
+		slog.Info("Sleeping for 2 seconds.")
+		time.Sleep(2 * time.Second)
 	}
 
-	slog.Info("Sleeping for 2 seconds.")
-	time.Sleep(2 * time.Second)
-
-	err = jukebox.Play()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to play jukebox.", "err", err)
-		os.Exit(1)
-	}
-
-	err = jukebox.RemoveFromQueue(jukebox.CurrentQueuePosition())
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to remove from jukebox queue.", "err", err)
-		os.Exit(1)
-	}
-
-	slog.Info("Sleeping for 2 seconds.")
-	time.Sleep(2 * time.Second)
+	time.Sleep(10 * time.Minute)
 
 	slog.InfoContext(ctx, "Stopping jukebox.")
 	err = jukebox.Stop()
