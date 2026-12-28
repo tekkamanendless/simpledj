@@ -1,0 +1,238 @@
+package demo
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/go-app-blazar/blazar/blazar"
+	"github.com/go-app-blazar/blazar/htmlevent"
+	"github.com/go-app-blazar/router"
+	"github.com/go-app-blazar/tabler-font"
+	"github.com/maxence-charriere/go-app/v11/pkg/app"
+	"github.com/tekkamanendless/restapiclient"
+	"github.com/tekkamanendless/simpledj"
+	"github.com/tekkamanendless/simpledj/api"
+	"github.com/tmaxmax/go-sse"
+)
+
+type Layout struct {
+	app.Compo
+	router.LayoutComponent
+
+	restClient restapiclient.Client
+}
+
+var _ router.Layout = (*Layout)(nil)
+var _ app.Mounter = (*Layout)(nil)
+
+func (c *Layout) OnMount(ctx app.Context) {
+	slog.InfoContext(ctx.Context, "Layout: OnMount")
+
+	ctx.Handle("jukebox-model-updated", func(ctx app.Context, a app.Action) {
+		slog.InfoContext(ctx.Context, "Layout: jukebox-model-updated")
+		ctx.Update()
+	})
+
+	{
+		c.restClient = restapiclient.New(restapiclient.OptionBaseURL(app.Getenv("SERVER_URL")))
+
+		{
+			var status api.StatusOutput
+			err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
+			if err != nil {
+				slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
+			} else {
+				jukeboxModel.IsPlaying = status.IsPlaying
+				jukeboxModel.CurrentQueuePosition = status.CurrentQueuePosition
+				jukeboxModel.QueueLength = status.QueueLength
+				jukeboxModel.CurrentSongTitle = status.CurrentSongTitle
+				jukeboxModel.CurrentPosition = status.CurrentPosition
+				jukeboxModel.CurrentLength = status.CurrentLength
+				jukeboxModel.Volume = status.Volume
+				jukeboxModel.Speed = status.Speed
+			}
+		}
+
+		go func() {
+			sseClient := sse.Client{
+				HTTPClient: &http.Client{},
+				Backoff: sse.Backoff{
+					InitialInterval: 1 * time.Second,
+					MaxInterval:     2 * time.Second,
+					//MaxElapsedTime:  30 * time.Second,
+				},
+			}
+
+			r, err := http.NewRequest(http.MethodGet, app.Getenv("SERVER_URL")+"/sse", http.NoBody)
+			if err != nil {
+				slog.ErrorContext(ctx, "Failed to create HTTP request.", "err", err)
+				os.Exit(1)
+			}
+			conn := sseClient.NewConnection(r)
+
+			eventCount := 0
+			conn.SubscribeMessages(func(ev sse.Event) {
+				var jukeboxEvent simpledj.Event
+				err := json.Unmarshal([]byte(ev.Data), &jukeboxEvent)
+				if err != nil {
+					slog.ErrorContext(ctx, "Failed to unmarshal Jukebox event.", "err", err)
+					return
+				}
+
+				switch jukeboxEvent.Type {
+				case simpledj.EventQueueChanged:
+					for _, tag := range jukeboxEvent.Tags {
+						switch tag.Name {
+						case "position":
+							jukeboxModel.CurrentQueuePosition = int(tag.Value.(float64))
+						case "length":
+							jukeboxModel.QueueLength = int(tag.Value.(float64))
+						}
+					}
+				case simpledj.EventSongChanged:
+					for _, tag := range jukeboxEvent.Tags {
+						switch tag.Name {
+						case "position":
+							jukeboxModel.CurrentQueuePosition = int(tag.Value.(float64))
+						case "title":
+							jukeboxModel.CurrentSongTitle = tag.Value.(string)
+						}
+					}
+				case simpledj.EventPositionChanged:
+					for _, tag := range jukeboxEvent.Tags {
+						switch tag.Name {
+						case "position":
+							jukeboxModel.CurrentPosition = time.Duration(tag.Value.(float64))
+						case "length":
+							jukeboxModel.CurrentLength = time.Duration(tag.Value.(float64))
+						}
+					}
+				}
+
+				if eventCount%200 == 0 {
+					{
+						var status api.StatusOutput
+						err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
+						if err != nil {
+							slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
+						} else {
+							jukeboxModel.IsPlaying = status.IsPlaying
+							jukeboxModel.CurrentQueuePosition = status.CurrentQueuePosition
+							jukeboxModel.QueueLength = status.QueueLength
+							jukeboxModel.CurrentSongTitle = status.CurrentSongTitle
+							jukeboxModel.CurrentPosition = status.CurrentPosition
+							jukeboxModel.CurrentLength = status.CurrentLength
+							jukeboxModel.Volume = status.Volume
+							jukeboxModel.Speed = status.Speed
+						}
+					}
+				}
+				eventCount++
+
+				ctx.NewAction("jukebox-model-updated")
+			})
+
+			if err := conn.Connect(); err != nil {
+				slog.ErrorContext(ctx, "Failed to connect to SSE server.", "err", err)
+				os.Exit(1)
+			}
+		}()
+	}
+}
+
+func (c *Layout) OnNav(ctx app.Context) {
+	slog.InfoContext(ctx.Context, "Layout: OnNav", "url", ctx.Page().URL())
+}
+
+func (c *Layout) Render() app.UI {
+	slog.InfoContext(context.TODO(), "Layout: Render")
+
+	mainLayout := blazar.MainLayout().
+		HeadlineBody(
+			app.A().Href("/").Text("Simple DJ"),
+		).
+		SubtitleBody(
+			app.Div().Text("A project by Take The Lead Dance Studio"),
+			app.Div().
+				Class("jukebox-panel").
+				Body(
+					app.Div().
+						Class("jukebox-title").
+						Text(jukeboxModel.CurrentSongTitle),
+					app.Div().
+						Class("jukebox-controls").
+						Body(
+							blazar.Button().
+								Style("font-size", "1em").
+								Icon(tabler.IconOutlinePlayerSkipBack).
+								Round(true).
+								Disabled(jukeboxModel.QueueLength == 0 || jukeboxModel.CurrentQueuePosition == 0).
+								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
+									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/previous", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+								}),
+							blazar.Button().
+								Style("font-size", "1.5em").
+								Icon(tabler.IconOutlinePlayerTrackPrev).
+								Round(true).
+								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
+									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+								}),
+							blazar.Button().
+								Style("font-size", "2em").
+								Icon(func() string {
+									if jukeboxModel.IsPlaying {
+										return tabler.IconOutlinePlayerPause
+									}
+									return tabler.IconOutlinePlayerPlay
+								}()).
+								Round(true).
+								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
+									if jukeboxModel.IsPlaying {
+										c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/pause", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									} else {
+										c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/play", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									}
+								}),
+							blazar.Button().
+								Style("font-size", "1.5em").
+								Icon(tabler.IconOutlinePlayerTrackNext).
+								Round(true).
+								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
+									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+								}),
+							blazar.Button().
+								Style("font-size", "1em").
+								Icon(tabler.IconOutlinePlayerSkipForward).
+								Round(true).
+								Disabled(jukeboxModel.QueueLength == 0 || jukeboxModel.CurrentQueuePosition == jukeboxModel.QueueLength-1).
+								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
+									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/next", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+								}),
+						),
+					app.Input().
+						Type("range").
+						Min(0).
+						Max(100).
+						Value(func() int {
+							if jukeboxModel.CurrentLength == 0 {
+								return 0
+							}
+							return int(100.0 * float64(jukeboxModel.CurrentPosition) / float64(jukeboxModel.CurrentLength))
+						}()),
+				),
+		).
+		Fullscreen(true).
+		DrawerBody(
+			blazar.Menu().
+				Auto(
+					blazar.Automenu(),
+				),
+		).
+		Body(c.LayoutView())
+
+	return mainLayout
+}

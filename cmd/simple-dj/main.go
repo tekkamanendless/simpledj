@@ -17,6 +17,7 @@ import (
 	"github.com/gopxl/beep/v2/speaker"
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
+	"github.com/rs/cors"
 	"github.com/tekkamanendless/restfulwrapper"
 	"github.com/tekkamanendless/simpledj"
 	"github.com/tekkamanendless/simpledj/api"
@@ -169,12 +170,23 @@ func main() {
 
 			container := restful.NewContainer()
 			container.Add(webService.WebService())
+			container.Handle("/sse", s)
 
 			mux.Handle("/", container)
 		}
 		mux.Handle("/sse", s)
 
-		err := http.ListenAndServe(fmt.Sprintf(":%d", args.Port), mux)
+		corsConfig := cors.New(cors.Options{
+			AllowedOrigins:      []string{"*"},
+			AllowedMethods:      []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+			AllowedHeaders:      []string{"Content-Type", "Accept", "Authorization", "Cache"},
+			MaxAge:              3600,
+			AllowCredentials:    true,
+			AllowPrivateNetwork: true,
+			Debug:               true,
+		})
+
+		err := http.ListenAndServe(fmt.Sprintf(":%d", args.Port), corsConfig.Handler(mux))
 		if err != nil {
 			slog.ErrorContext(ctx, "Failed to start web server.", "err", err)
 			os.Exit(1)

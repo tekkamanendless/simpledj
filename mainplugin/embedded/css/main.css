@@ -1,0 +1,27 @@
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+.jukebox-panel {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+}
+
+.jukebox-controls {
+	text-align: center;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+
+	.blazar-button {
+		--color: var(--blazar-theme-secondary);
+	}
+}
