@@ -5,21 +5,35 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/gopxl/beep/v2"
 	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/speaker"
+	"github.com/tekkamanendless/simple-dj/iohelper"
 )
 
+type EventTag struct {
+	Name  string
+	Value any
+}
+
 type jukeboxImplementation struct {
-	controller           beep.Ctrl
-	currentStream        beep.Streamer
-	currentContext       context.Context
-	currentContextCancel context.CancelFunc
+	sampleRate    beep.SampleRate
+	eventCallback func(event string, tags ...EventTag)
+
+	mutex                 sync.Mutex
+	controller            beep.Ctrl
+	currentResampleStream beep.Streamer
+	currentOriginalStream beep.StreamSeeker
+	currentOriginalFormat beep.Format
+	currentDuration       time.Duration
+	currentContext        context.Context
+	currentContextCancel  context.CancelFunc
 
 	queue                []LibraryEntry
 	currentQueuePosition int
@@ -29,17 +43,23 @@ type jukeboxImplementation struct {
 var _ Jukebox = (*jukeboxImplementation)(nil)
 
 type JukeboxConfig struct {
-	Volume int
+	SampleRate    beep.SampleRate
+	EventCallback func(event string, tags ...EventTag)
+	Volume        int
 }
 
 func NewJukebox(config JukeboxConfig) (Jukebox, error) {
-	return &jukeboxImplementation{
+	j := &jukeboxImplementation{
+		sampleRate:    config.SampleRate,
+		eventCallback: config.EventCallback,
 		controller: beep.Ctrl{
 			Paused: true,
 		},
 		currentQueuePosition: -1,
 		volume:               config.Volume,
-	}, nil
+	}
+
+	return j, nil
 }
 
 func (j *jukeboxImplementation) CurrentQueuePosition() int {
@@ -52,8 +72,15 @@ func (j *jukeboxImplementation) Queue() []LibraryEntry {
 	return result
 }
 
+func (j *jukeboxImplementation) notifyEvent(event string, tags ...EventTag) {
+	if j.eventCallback != nil {
+		j.eventCallback(event, tags...)
+	}
+}
+
 func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
 	j.queue = append(j.queue, entries...)
+	j.notifyEvent("queue_changed")
 	return nil
 }
 
@@ -61,16 +88,42 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 	if index < 0 || index >= len(j.queue) {
 		return errors.New("index out of range")
 	}
+	positionChanged := false
 	if index < j.currentQueuePosition {
 		j.currentQueuePosition--
+		positionChanged = true
+	} else if index == j.currentQueuePosition {
+		if index == len(j.queue)-1 {
+			j.currentQueuePosition = -1
+			positionChanged = true
+		}
 	}
-	j.queue = slices.Delete(j.queue, index, 1)
+	j.queue = slices.Delete(j.queue, index, index+1)
+	j.notifyEvent("queue_changed")
+
+	if positionChanged {
+		if j.currentQueuePosition < 0 {
+			// TODO: Stop the current song.
+		} else {
+			err := j.loadSong(j.queue[j.currentQueuePosition])
+			if err != nil {
+				return fmt.Errorf("error loading song: %w", err)
+			}
+			j.notifyEvent("song_changed")
+		}
+	}
 	return nil
 }
 
 func (j *jukeboxImplementation) ClearQueue() error {
 	j.queue = []LibraryEntry{}
-	j.currentQueuePosition = 0
+	j.currentQueuePosition = -1
+	j.notifyEvent("queue_changed")
+	if j.currentResampleStream != nil {
+		// TODO: Stop the current song.
+	}
+
+	j.Stop()
 	return nil
 }
 
@@ -84,7 +137,11 @@ func (j *jukeboxImplementation) Next() error {
 		j.currentQueuePosition++
 	}
 	slog.Info("jukeboxImplementation: next song selected.", "currentQueuePosition", j.currentQueuePosition)
-	j.loadSong(j.queue[j.currentQueuePosition])
+	err := j.loadSong(j.queue[j.currentQueuePosition])
+	if err != nil {
+		return fmt.Errorf("error loading song: %w", err)
+	}
+	j.notifyEvent("song_changed")
 	return nil
 }
 
@@ -94,7 +151,11 @@ func (j *jukeboxImplementation) Previous() error {
 	}
 	j.currentQueuePosition--
 	slog.Info("jukeboxImplementation: previous song selected.", "currentQueuePosition", j.currentQueuePosition)
-	j.loadSong(j.queue[j.currentQueuePosition])
+	err := j.loadSong(j.queue[j.currentQueuePosition])
+	if err != nil {
+		return fmt.Errorf("error loading song: %w", err)
+	}
+	j.notifyEvent("song_changed")
 	return nil
 }
 
@@ -114,18 +175,58 @@ func (j *jukeboxImplementation) loadSong(song LibraryEntry) error {
 		return fmt.Errorf("error reading song file: %w", err)
 	}
 
-	streamer, format, err := mp3.Decode(io.NopCloser(bytes.NewReader(fileContents)))
+	streamer, format, err := mp3.Decode(iohelper.NopSeekCloser(bytes.NewReader(fileContents)))
 	if err != nil {
 		return fmt.Errorf("error decoding song: %w", err)
 	}
-	_ = format
 
 	slog.Info("jukeboxImplementation: stream info.", "length", streamer.Len())
 
-	resampledStream := beep.Resample(4, format.SampleRate, 44100, streamer)
-	j.currentStream = resampledStream
+	resampledStream := beep.Resample(4, format.SampleRate, j.sampleRate, streamer)
+	j.currentResampleStream = resampledStream
+	j.currentOriginalStream = streamer
+	j.currentOriginalFormat = format
+	j.currentDuration = 0
 
 	slog.Info("jukeboxImplementation: song loaded.", "song", song)
+	return nil
+}
+
+func (j *jukeboxImplementation) Skip(duration time.Duration) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	if j.currentResampleStream == nil {
+		return errors.New("no song is currently playing")
+	}
+
+	slog.Debug("jukeboxImplementation: skipping within song.", "duration", duration)
+
+	samplesToSkip := j.currentOriginalFormat.SampleRate.N(duration)
+
+	currentPosition := j.currentOriginalStream.Position()
+	desiredPosition := currentPosition + samplesToSkip
+	if desiredPosition < 0 {
+		desiredPosition = 0
+	}
+	if desiredPosition >= j.currentOriginalStream.Len() {
+		desiredPosition = j.currentOriginalStream.Len() - 1
+	}
+
+	slog.Debug("jukeboxImplementation: seeking to position.", "currentPosition", currentPosition, "currentPositionDuration", j.currentOriginalFormat.SampleRate.D(currentPosition), "desiredPosition", desiredPosition, "desiredPositionDuration", j.currentOriginalFormat.SampleRate.D(desiredPosition), "length", j.currentOriginalStream.Len())
+	err := j.currentOriginalStream.Seek(desiredPosition)
+	if err != nil {
+		return fmt.Errorf("error skipping song: %w", err)
+	}
+
+	resampledStream := beep.Resample(4, j.currentOriginalFormat.SampleRate, j.sampleRate, j.currentOriginalStream)
+	j.currentResampleStream = resampledStream
+
+	j.currentDuration = j.currentOriginalFormat.SampleRate.D(desiredPosition).Truncate(time.Second)
+	slog.Debug("jukeboxImplementation: currentDuration.", "duration", j.currentDuration)
+
+	j.notifyEvent("position_changed", EventTag{Name: "duration", Value: j.currentDuration})
+
 	return nil
 }
 
@@ -168,6 +269,8 @@ func (j *jukeboxImplementation) Play() error {
 		speaker.Play(&j.controller)
 	}
 
+	j.notifyEvent("playing_changed")
+
 	slog.Info("jukeboxImplementation: Play completed.")
 	return nil
 }
@@ -181,6 +284,8 @@ func (j *jukeboxImplementation) Pause() error {
 	speaker.Lock()
 	j.controller.Paused = true
 	speaker.Unlock()
+
+	j.notifyEvent("playing_changed")
 
 	slog.Info("jukeboxImplementation: Pause completed.")
 	return nil
@@ -201,6 +306,8 @@ func (j *jukeboxImplementation) Stop() error {
 	}
 	speaker.Unlock()
 
+	j.notifyEvent("playing_changed")
+
 	slog.Info("jukeboxImplementation: Stop completed.")
 	return nil
 }
@@ -215,44 +322,83 @@ func (j *jukeboxImplementation) mainLoop(ctx context.Context) {
 
 var _ beep.Streamer = (*jukeboxImplementation)(nil)
 
+var debugStream = false
+
 func (j *jukeboxImplementation) Stream(samples [][2]float64) (n int, ok bool) {
-	//slog.Info("jukeboxImplementation: Stream called.", "currentStream", j.currentStream, "samples", len(samples))
+	if debugStream {
+		slog.Debug("jukeboxImplementation: Stream called.", "currentStream", fmt.Sprintf("%p", j.currentResampleStream), "samples", len(samples))
+	}
+
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	if debugStream {
+		slog.Debug("jukeboxImplementation: Stream called (unlocked).", "currentStream", fmt.Sprintf("%p", j.currentResampleStream), "samples", len(samples))
+	}
 
 	select {
 	case <-j.currentContext.Done():
-		slog.Info("jukeboxImplementation: context done.")
+		if debugStream {
+			slog.Debug("jukeboxImplementation: context done.")
+		}
 		return 0, false
 	default:
 	}
 
-	if j.currentStream == nil {
-		//slog.Info("jukeboxImplementation: streamer is nil.  Returning true.")
-		slog.Info("jukeboxImplementation: starting next stream.")
+	if j.currentResampleStream == nil {
+		if debugStream {
+			slog.Debug("jukeboxImplementation: starting next stream.")
+		}
 		err := j.Next()
 		if err != nil {
 			slog.Error("jukeboxImplementation: error starting next stream.", "error", err)
 			return 0, false
 		}
-		//return len(samples), true
-		return j.Stream(samples)
+		return len(samples), true
 	}
 
-	//slog.Info("jukeboxImplementation: streaming from current stream.")
-	n, ok = j.currentStream.Stream(samples)
+	if debugStream {
+		slog.Debug("jukeboxImplementation: streaming from current stream.")
+	}
+	n, ok = j.currentResampleStream.Stream(samples)
+	if debugStream {
+		slog.Debug("jukeboxImplementation: stream returned.", "n", n, "ok", ok)
+	}
+
+	previousDuration := j.currentDuration
+	j.currentDuration = j.currentOriginalFormat.SampleRate.D(j.currentOriginalStream.Position()).Truncate(time.Second)
+	if previousDuration != j.currentDuration {
+		j.notifyEvent("position_changed", EventTag{Name: "duration", Value: j.currentDuration})
+	}
+
 	if n == 0 && ok == false {
 		// The stream is over.  Start the next one.
-		slog.Info("jukeboxImplementation: stream is over.")
-		j.currentStream = nil
-		return 0, true
+		if debugStream {
+			slog.Debug("jukeboxImplementation: stream is over.")
+		}
+		j.currentResampleStream = nil
+		return len(samples), true
 	}
-	//slog.Info("jukeboxImplementation: stream returned.", "n", n, "ok", ok)
+	if n < len(samples) {
+		if debugStream {
+			slog.Debug("jukeboxImplementation: stream returned less samples than requested.", "n", n, "samples", len(samples))
+			slog.Debug("jukeboxImplementation: treating stream as over.")
+		}
+		j.currentResampleStream = nil
+		n = len(samples)
+	}
+	if debugStream {
+		slog.Debug("jukeboxImplementation: Stream done.", "n", n, "ok", ok)
+	}
 	return n, ok
 }
 
 func (j *jukeboxImplementation) Err() error {
-	if j.currentStream == nil {
-		slog.Info("jukeboxImplementation: streamer is nil.")
+	if j.currentResampleStream == nil {
+		if debugStream {
+			slog.Debug("jukeboxImplementation: streamer is nil.")
+		}
 		return nil
 	}
-	return j.currentStream.Err()
+	return j.currentResampleStream.Err()
 }

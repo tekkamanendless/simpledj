@@ -1,5 +1,7 @@
 package simpledj
 
+import "time"
+
 type Jukebox interface {
 	IsPaused() bool
 
@@ -9,6 +11,8 @@ type Jukebox interface {
 
 	Next() error
 	Previous() error
+
+	Skip(time.Duration) error
 
 	// CurrentQueuePosition returns the current position in the queue.
 	// If no position has been selected, or if the queue has fully completed, then this will return -1.
