@@ -278,6 +278,13 @@ func main() {
 						jukeboxModel.CurrentSongTitle = tag.Value.(string)
 					}
 				}
+			case simpledj.EventPlayingChanged:
+				for _, tag := range jukeboxEvent.Tags {
+					switch tag.Name {
+					case "playing":
+						jukeboxModel.IsPlaying = tag.Value.(bool)
+					}
+				}
 			case simpledj.EventPositionChanged:
 				for _, tag := range jukeboxEvent.Tags {
 					switch tag.Name {

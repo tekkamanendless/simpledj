@@ -332,7 +332,7 @@ func (j *jukeboxImplementation) Play() error {
 	}
 
 	j.notifyEvent(EventPlayingChanged,
-		EventTag{Name: "playing", Value: j.controller.Paused},
+		EventTag{Name: "playing", Value: !j.controller.Paused},
 	)
 
 	slog.Info("jukeboxImplementation: Play completed.")
@@ -350,7 +350,7 @@ func (j *jukeboxImplementation) Pause() error {
 	speaker.Unlock()
 
 	j.notifyEvent(EventPlayingChanged,
-		EventTag{Name: "playing", Value: j.controller.Paused},
+		EventTag{Name: "playing", Value: !j.controller.Paused},
 	)
 
 	slog.Info("jukeboxImplementation: Pause completed.")
@@ -373,7 +373,7 @@ func (j *jukeboxImplementation) Stop() error {
 	speaker.Unlock()
 
 	j.notifyEvent(EventPlayingChanged,
-		EventTag{Name: "playing", Value: j.controller.Paused},
+		EventTag{Name: "playing", Value: !j.controller.Paused},
 	)
 
 	slog.Info("jukeboxImplementation: Stop completed.")
