@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/go-app-blazar/blazar/blazar"
+	"github.com/go-app-blazar/blazar/htmlelement"
 	"github.com/go-app-blazar/blazar/htmlevent"
 	"github.com/go-app-blazar/router"
 	"github.com/go-app-blazar/tabler-font"
@@ -163,7 +165,9 @@ func (c *Layout) Render() app.UI {
 			app.A().Href("/").Text("Simple DJ"),
 		).
 		SubtitleBody(
-			app.Div().Text("A project by Take The Lead Dance Studio"),
+			app.Div().
+				Style("font-size", "0.8em").
+				Text("A project by Take The Lead Dance Studio"),
 			app.Div().
 				Class("jukebox-panel").
 				Body(
@@ -186,7 +190,7 @@ func (c *Layout) Render() app.UI {
 								Icon(tabler.IconOutlinePlayerTrackPrev).
 								Round(true).
 								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
-									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/skip?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 							blazar.Button().
 								Style("font-size", "2em").
@@ -209,7 +213,7 @@ func (c *Layout) Render() app.UI {
 								Icon(tabler.IconOutlinePlayerTrackNext).
 								Round(true).
 								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
-									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?duration=10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/skip?duration=10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 							blazar.Button().
 								Style("font-size", "1em").
@@ -220,16 +224,35 @@ func (c *Layout) Render() app.UI {
 									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/next", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 						),
-					app.Input().
-						Type("range").
-						Min(0).
-						Max(100).
-						Value(func() int {
-							if jukeboxModel.CurrentLength == 0 {
-								return 0
-							}
-							return int(100.0 * float64(jukeboxModel.CurrentPosition) / float64(jukeboxModel.CurrentLength))
-						}()),
+					app.Div().
+						Class("jukebox-progress-bar").
+						Body(
+							app.Span().
+								Class("jukebox-progress-bar__duration").
+								Style("text-align", "right").
+								Text(jukeboxModel.CurrentPosition.String()),
+							blazar.Input[int]().
+								Type("range").
+								Min(0).
+								Max(int(jukeboxModel.CurrentLength.Seconds())).
+								Outline(false).
+								Value(int(jukeboxModel.CurrentPosition.Seconds())).
+								OnChange(func(ctx app.Context, e htmlevent.Event) {
+									slog.Info("Progress bar changed", "value", e.Target.(htmlelement.HTMLElement).JSValue().Get("value"))
+									intValue, err := strconv.Atoi(e.Target.(htmlelement.HTMLElement).JSValue().Get("value").String())
+									if err != nil {
+										slog.Error("Failed to convert value to int", "err", err)
+										return
+									}
+									newPosition := time.Duration(intValue) * time.Second
+									slog.Info("Progress bar changed", "newPosition", newPosition)
+									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?position="+newPosition.String(), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+								}),
+							app.Span().
+								Class("jukebox-progress-bar__duration").
+								Style("text-align", "left").
+								Text((jukeboxModel.CurrentPosition-jukeboxModel.CurrentLength).String()),
+						),
 				),
 		).
 		Fullscreen(true).

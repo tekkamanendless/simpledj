@@ -243,6 +243,10 @@ func (j *jukeboxImplementation) loadSong(song LibraryEntry) error {
 }
 
 func (j *jukeboxImplementation) Skip(duration time.Duration) error {
+	return j.Seek(j.currentPosition + duration)
+}
+
+func (j *jukeboxImplementation) Seek(position time.Duration) error {
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
 
@@ -250,12 +254,9 @@ func (j *jukeboxImplementation) Skip(duration time.Duration) error {
 		return errors.New("no song is currently playing")
 	}
 
-	slog.Debug("jukeboxImplementation: skipping within song.", "duration", duration)
+	slog.Debug("jukeboxImplementation: skipping within song.", "position", position)
 
-	samplesToSkip := j.currentOriginalFormat.SampleRate.N(duration)
-
-	currentPosition := j.currentOriginalStream.Position()
-	desiredPosition := currentPosition + samplesToSkip
+	desiredPosition := j.currentOriginalFormat.SampleRate.N(position)
 	if desiredPosition < 0 {
 		desiredPosition = 0
 	}
@@ -263,7 +264,7 @@ func (j *jukeboxImplementation) Skip(duration time.Duration) error {
 		desiredPosition = j.currentOriginalStream.Len() - 1
 	}
 
-	slog.Debug("jukeboxImplementation: seeking to position.", "currentPosition", currentPosition, "currentPositionDuration", j.currentOriginalFormat.SampleRate.D(currentPosition), "desiredPosition", desiredPosition, "desiredPositionDuration", j.currentOriginalFormat.SampleRate.D(desiredPosition), "length", j.currentOriginalStream.Len())
+	slog.Debug("jukeboxImplementation: seeking to position.", "desiredPosition", desiredPosition, "desiredPositionDuration", j.currentOriginalFormat.SampleRate.D(desiredPosition), "length", j.currentOriginalStream.Len())
 	err := j.currentOriginalStream.Seek(desiredPosition)
 	if err != nil {
 		return fmt.Errorf("error skipping song: %w", err)

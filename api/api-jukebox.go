@@ -127,21 +127,24 @@ func (m *APIJukebox) Previous(ctx context.Context, meta PreviousMeta) error {
 type SeekMeta struct {
 	restfulwrapper.HTTPMethodPOST
 	_        string   `api:"httppath:/seek"`
-	Duration Duration `api:"query:duration"`
-}
-
-type Duration time.Duration
-
-func (d *Duration) ParseString(input string) error {
-	duration, err := time.ParseDuration(input)
-	if err != nil {
-		return err
-	}
-	*d = Duration(duration)
-	return nil
+	Position Duration `api:"query:position"`
 }
 
 func (m *APIJukebox) Seek(ctx context.Context, meta SeekMeta) error {
+	err := m.Jukebox.Seek(time.Duration(meta.Position))
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type SkipMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_        string   `api:"httppath:/skip"`
+	Duration Duration `api:"query:duration"`
+}
+
+func (m *APIJukebox) Skip(ctx context.Context, meta SkipMeta) error {
 	err := m.Jukebox.Skip(time.Duration(meta.Duration))
 	if err != nil {
 		return err

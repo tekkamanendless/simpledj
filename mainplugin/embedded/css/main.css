@@ -9,6 +9,8 @@ h6 {
 }
 
 .jukebox-panel {
+	padding: 0.5em;
+
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -22,6 +24,19 @@ h6 {
 	justify-content: center;
 
 	.blazar-button {
-		--color: var(--blazar-theme-secondary);
+		--color: white;
+	}
+}
+
+.jukebox-progress-bar {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+
+	.jukebox-progress-bar__duration {
+		font-size: 0.8em;
+		color: white;
+
+		min-width: 5em;
 	}
 }
