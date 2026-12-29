@@ -158,7 +158,7 @@ type QueueMeta struct {
 }
 
 type QueueOutput struct {
-	Queue []simpledj.LibraryEntry `json:"queue"`
+	Queue []simpledj.JukeboxEntry `json:"queue"`
 }
 
 func (m *APIJukebox) Queue(ctx context.Context, meta QueueMeta) (output QueueOutput, err error) {

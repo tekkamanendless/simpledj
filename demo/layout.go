@@ -63,15 +63,16 @@ func (c *Layout) refreshModel(ctx context.Context) {
 func (c *Layout) OnMount(ctx app.Context) {
 	slog.InfoContext(ctx.Context, "Layout: OnMount")
 
+	c.restClient = restapiclient.New(restapiclient.OptionBaseURL(app.Getenv("SERVER_URL")))
+
 	ctx.Handle("jukebox-model-updated", func(ctx app.Context, a app.Action) {
 		slog.InfoContext(ctx.Context, "Layout: jukebox-model-updated")
 		ctx.Update()
 	})
 
-	{
-		c.restClient = restapiclient.New(restapiclient.OptionBaseURL(app.Getenv("SERVER_URL")))
-
+	ctx.Async(func() {
 		c.refreshModel(ctx)
+		ctx.NewAction("jukebox-model-updated")
 
 		go func() {
 			sseClient := sse.Client{
@@ -104,7 +105,17 @@ func (c *Layout) OnMount(ctx app.Context) {
 					for _, tag := range jukeboxEvent.Tags {
 						switch tag.Name {
 						case "position":
+							originalQueuePosition := jukeboxModel.CurrentQueuePosition
 							jukeboxModel.CurrentQueuePosition = int(tag.Value.(float64))
+
+							if originalQueuePosition != jukeboxModel.CurrentQueuePosition {
+								if originalQueuePosition >= 0 {
+									jukeboxModel.Queue[originalQueuePosition].IsPlaying = false
+								}
+								if jukeboxModel.CurrentQueuePosition >= 0 {
+									jukeboxModel.Queue[jukeboxModel.CurrentQueuePosition].IsPlaying = true
+								}
+							}
 						case "length":
 							jukeboxModel.QueueLength = int(tag.Value.(float64))
 						}
@@ -158,7 +169,7 @@ func (c *Layout) OnMount(ctx app.Context) {
 				os.Exit(1)
 			}
 		}()
-	}
+	})
 }
 
 func (c *Layout) OnNav(ctx app.Context) {
@@ -171,6 +182,15 @@ func (c *Layout) Render() app.UI {
 	mainLayout := blazar.MainLayout().
 		HeadlineBody(
 			app.A().Href("/").Text("Simple DJ"),
+		).
+		TrailerBody(
+			blazar.Button().
+				Round(true).
+				Icon(tabler.IconOutlineRefresh).
+				OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
+					c.refreshModel(ctx)
+					ctx.NewAction("jukebox-model-updated")
+				}),
 		).
 		SubtitleBody(
 			app.Div().

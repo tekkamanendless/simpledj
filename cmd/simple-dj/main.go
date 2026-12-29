@@ -136,7 +136,7 @@ func main() {
 	}
 
 	go func() {
-		time.Sleep(1 * time.Second)
+		//time.Sleep(1 * time.Second) // DEBUG: wait a bit before starting so we can see the output.
 		s := &sse.Server{}
 
 		go func() {
@@ -257,13 +257,13 @@ func main() {
 		}
 	}
 
-	err = jukebox.Play()
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to play jukebox.", "err", err)
-		os.Exit(1)
-	}
-
 	if false {
+		err = jukebox.Play()
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to play jukebox.", "err", err)
+			os.Exit(1)
+		}
+
 		slog.InfoContext(ctx, "Sleeping for 5 seconds.")
 		time.Sleep(5 * time.Second)
 

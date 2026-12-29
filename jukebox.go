@@ -32,10 +32,11 @@ type Jukebox interface {
 	// If no position has been selected, or if the queue has fully completed, then this will return -1.
 	CurrentQueuePosition() int
 	// Queue returns a copy of the current queue.
-	Queue() []LibraryEntry
+	Queue() []JukeboxEntry
 
 	AddToQueue(entries ...LibraryEntry) error
 	RemoveFromQueue(index int) error
+	SkipEntry(index int) error
 	ClearQueue() error
 
 	Volume() float64
@@ -43,4 +44,18 @@ type Jukebox interface {
 
 	Speed() float64
 	SetSpeed(speed float64) error
+}
+
+type JukeboxEntry struct {
+	// These fields are the same as LibraryEntry.
+	Path     string        `json:"path"`
+	Title    string        `json:"title"`
+	Tags     []string      `json:"tags"`
+	BPM      []uint        `json:"bpm"`
+	Duration time.Duration `json:"duration"`
+
+	// These fields are specific to the Jukebox.
+	IsPlaying bool `json:"is_playing"` // Whether the entry is currently playing.
+	IsSkipped bool `json:"is_skipped"` // Whether the entry has been skipped.
+	IsBroken  bool `json:"is_broken"`  // Whether the entry is broken.
 }

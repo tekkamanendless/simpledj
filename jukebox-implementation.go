@@ -48,7 +48,7 @@ type jukeboxImplementation struct {
 	currentContext        context.Context
 	currentContextCancel  context.CancelFunc
 
-	queue                []LibraryEntry
+	queue                []JukeboxEntry
 	currentQueuePosition int
 
 	volume float64
@@ -89,19 +89,28 @@ func NewJukebox(config JukeboxConfig) (Jukebox, error) {
 }
 
 func (j *jukeboxImplementation) CurrentPosition() time.Duration {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	return j.currentPosition
 }
 
 func (j *jukeboxImplementation) CurrentLength() time.Duration {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	return j.currentLength
 }
 
 func (j *jukeboxImplementation) CurrentQueuePosition() int {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	return j.currentQueuePosition
 }
 
-func (j *jukeboxImplementation) Queue() []LibraryEntry {
-	result := make([]LibraryEntry, len(j.queue))
+func (j *jukeboxImplementation) Queue() []JukeboxEntry {
+	result := make([]JukeboxEntry, len(j.queue))
 	copy(result, j.queue)
 	return result
 }
@@ -113,7 +122,21 @@ func (j *jukeboxImplementation) notifyEvent(event string, tags ...EventTag) {
 }
 
 func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
-	j.queue = append(j.queue, entries...)
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	for _, entry := range entries {
+		j.queue = append(j.queue, JukeboxEntry{
+			Path:      entry.Path,
+			Title:     entry.Title,
+			Tags:      entry.Tags,
+			BPM:       entry.BPM,
+			Duration:  entry.Duration,
+			IsPlaying: false,
+			IsSkipped: false,
+			IsBroken:  false,
+		})
+	}
 	j.notifyEvent(EventQueueChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
@@ -122,85 +145,159 @@ func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
 }
 
 func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	if index < 0 || index >= len(j.queue) {
 		return errors.New("index out of range")
 	}
-	positionChanged := false
+
+	originalQueuePosition := j.currentQueuePosition
+	newQueuePosition := originalQueuePosition
 	if index < j.currentQueuePosition {
-		j.currentQueuePosition--
-		positionChanged = true
+		newQueuePosition--
 	} else if index == j.currentQueuePosition {
 		if index == len(j.queue)-1 {
-			j.currentQueuePosition = -1
-			positionChanged = true
+			newQueuePosition = -1
 		}
 	}
+
 	j.queue = slices.Delete(j.queue, index, index+1)
+
+	if newQueuePosition != originalQueuePosition {
+		if newQueuePosition < 0 {
+			j.unsafeSetCurrentQueuePosition(-1, 0)
+		} else {
+			j.unsafeSetCurrentQueuePosition(0, newQueuePosition)
+		}
+	}
+
 	j.notifyEvent(EventQueueChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
 
-	if positionChanged {
-		if j.currentQueuePosition < 0 {
-			// TODO: Stop the current song.
-		} else {
-			err := j.loadSong(j.queue[j.currentQueuePosition])
-			if err != nil {
-				return fmt.Errorf("error loading song: %w", err)
-			}
-		}
+	return nil
+}
+
+func (j *jukeboxImplementation) SkipEntry(index int) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	if index < 0 || index >= len(j.queue) {
+		return errors.New("index out of range")
 	}
+	j.queue[index].IsSkipped = true
 	return nil
 }
 
 func (j *jukeboxImplementation) ClearQueue() error {
-	j.queue = []LibraryEntry{}
-	j.currentQueuePosition = -1
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	j.queue = []JukeboxEntry{}
+
+	j.unsafeSetCurrentQueuePosition(-1, 0)
+
 	j.notifyEvent(EventQueueChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
-	if j.currentResampleStream != nil {
-		// TODO: Stop the current song.
-	}
-
-	j.Stop()
 	return nil
 }
 
-func (j *jukeboxImplementation) Next() error {
-	if j.currentQueuePosition >= len(j.queue)-1 {
-		return errors.New("no next song")
-	}
-	if j.currentQueuePosition < 0 {
-		j.currentQueuePosition = 0
+// unsafeSetCurrentQueuePosition sets the current queue position to the position offset by amount.
+//
+// In general, offset should be the current queue position, and amount should be -1 for previous and 1 for next.
+// However, to reset the queue position, use an offset of -1 and an amount of 0.
+func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount int) error {
+	slog.Info("jukeboxImplementation: unsafeSetCurrentQueuePosition: Called.", "offset", offset, "amount", amount, "currentQueuePosition", j.currentQueuePosition)
+
+	originalQueuePosition := j.currentQueuePosition
+
+	position := -1
+	if offset < 0 {
+		position = -1
 	} else {
-		j.currentQueuePosition++
+		position = offset + amount
+		if position < 0 {
+			position = -1
+		}
+		if position >= len(j.queue) {
+			position = -1
+		}
 	}
-	slog.Info("jukeboxImplementation: next song selected.", "currentQueuePosition", j.currentQueuePosition)
-	err := j.loadSong(j.queue[j.currentQueuePosition])
-	if err != nil {
-		return fmt.Errorf("error loading song: %w", err)
+
+	j.currentQueuePosition = position
+	if originalQueuePosition != j.currentQueuePosition {
+		if j.currentQueuePosition < 0 {
+			j.notifyEvent(EventSongChanged,
+				EventTag{Name: "position", Value: j.currentQueuePosition},
+				EventTag{Name: "title", Value: ""},
+			)
+		} else {
+			err := j.unsafeLoadSongAtCurrentQueuePosition()
+			if err != nil {
+				j.queue[j.currentQueuePosition].IsBroken = true
+				return fmt.Errorf("error loading song: %w", err)
+			}
+			j.queue[originalQueuePosition].IsPlaying = false
+			j.queue[j.currentQueuePosition].IsPlaying = true
+
+			j.notifyEvent(EventQueueChanged,
+				EventTag{Name: "position", Value: j.currentQueuePosition},
+				EventTag{Name: "length", Value: len(j.queue)},
+			)
+		}
 	}
 	return nil
+}
+
+func (j *jukeboxImplementation) SetCurrentQueuePosition(position int) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	slog.Info("jukeboxImplementation: SetCurrentQueuePosition called.", "currentQueuePosition", j.currentQueuePosition)
+
+	return j.unsafeSetCurrentQueuePosition(0, position)
 }
 
 func (j *jukeboxImplementation) Previous() error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	slog.Info("jukeboxImplementation: Previous called.", "currentQueuePosition", j.currentQueuePosition)
+
 	if j.currentQueuePosition <= 0 {
 		return errors.New("no previous song")
 	}
-	j.currentQueuePosition--
-	slog.Info("jukeboxImplementation: previous song selected.", "currentQueuePosition", j.currentQueuePosition)
-	err := j.loadSong(j.queue[j.currentQueuePosition])
-	if err != nil {
-		return fmt.Errorf("error loading song: %w", err)
-	}
-	return nil
+
+	return j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, -1)
 }
 
-func (j *jukeboxImplementation) loadSong(song LibraryEntry) error {
-	slog.Info("jukeboxImplementation: loading song.", "song", song)
+func (j *jukeboxImplementation) Next() error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	slog.Info("jukeboxImplementation: Next called.", "currentQueuePosition", j.currentQueuePosition)
+
+	if j.currentQueuePosition >= len(j.queue)-1 {
+		return errors.New("no next song")
+	}
+
+	return j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, 1)
+}
+
+func (j *jukeboxImplementation) unsafeLoadSongAtCurrentQueuePosition() error {
+	slog.Info("jukeboxImplementation: loading song.", "currentQueuePosition", j.currentQueuePosition)
+
+	if j.currentQueuePosition < 0 {
+		return errors.New("no song is currently playing")
+	}
+	if j.currentQueuePosition >= len(j.queue) {
+		return errors.New("invalid current queue position")
+	}
+	song := j.queue[j.currentQueuePosition]
 
 	/*
 		h, err := os.Open(song.Path)
@@ -289,6 +386,9 @@ func (j *jukeboxImplementation) Volume() float64 {
 }
 
 func (j *jukeboxImplementation) SetVolume(volume float64) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	j.volume = volume
 	return nil
 }
@@ -298,6 +398,9 @@ func (j *jukeboxImplementation) Speed() float64 {
 }
 
 func (j *jukeboxImplementation) SetSpeed(speed float64) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	j.speed = speed
 	return nil
 }
@@ -307,16 +410,20 @@ func (j *jukeboxImplementation) IsPaused() bool {
 }
 
 func (j *jukeboxImplementation) Play() error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	slog.Info("jukeboxImplementation: Play: Called.", "currentQueuePosition", j.currentQueuePosition)
+
 	if !j.controller.Paused {
 		return errors.New("jukebox is already running")
 	}
-	slog.Info("jukeboxImplementation: Play called.")
 
 	speaker.Lock()
 	j.controller.Paused = false
 	playOnSpeaker := false
 	if j.controller.Streamer == nil {
-		slog.Info("jukeboxImplementation: Streamer is nil.  Creating a new one.")
+		slog.Info("jukeboxImplementation: Play: Streamer is nil.  Creating a new one.")
 		j.controller.Streamer = j
 		ctx, ctxCancel := context.WithCancel(context.Background())
 		j.currentContext = ctx
@@ -326,25 +433,37 @@ func (j *jukeboxImplementation) Play() error {
 	}
 	speaker.Unlock()
 
-	slog.Info("jukeboxImplementation: Speaker work done.", "playOnSpeaker", playOnSpeaker)
+	slog.Info("jukeboxImplementation: Play: Speaker work done.", "playOnSpeaker", playOnSpeaker)
 	if playOnSpeaker {
-		slog.Info("jukeboxImplementation: Playing on speaker.")
+		slog.Info("jukeboxImplementation: Play: Playing on speaker.")
+		//speaker.Lock()
 		speaker.Play(&j.controller)
+		//		speaker.Unlock()
+		slog.Info("jukeboxImplementation: Play: Playing on speaker complete.")
 	}
 
 	j.notifyEvent(EventPlayingChanged,
 		EventTag{Name: "playing", Value: !j.controller.Paused},
 	)
 
-	slog.Info("jukeboxImplementation: Play completed.")
+	if j.currentQueuePosition < 0 {
+		slog.Info("jukeboxImplementation: Play: Setting current queue position to 0.")
+		j.unsafeSetCurrentQueuePosition(0, 0)
+	}
+
+	slog.Info("jukeboxImplementation: Play: Completed.")
 	return nil
 }
 
 func (j *jukeboxImplementation) Pause() error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	slog.Info("jukeboxImplementation: Pause called.", "currentQueuePosition", j.currentQueuePosition)
+
 	if j.controller.Paused {
 		return errors.New("jukebox is not running")
 	}
-	slog.Info("jukeboxImplementation: Pause called.")
 
 	speaker.Lock()
 	j.controller.Paused = true
@@ -359,6 +478,9 @@ func (j *jukeboxImplementation) Pause() error {
 }
 
 func (j *jukeboxImplementation) Stop() error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	if j.controller.Paused && j.controller.Streamer == nil {
 		return errors.New("jukebox is not running")
 	}
@@ -395,7 +517,7 @@ var debugStream = false
 
 func (j *jukeboxImplementation) Stream(samples [][2]float64) (n int, ok bool) {
 	if debugStream {
-		slog.Debug("jukeboxImplementation: Stream called.", "currentStream", fmt.Sprintf("%p", j.currentResampleStream), "samples", len(samples))
+		slog.Debug("jukeboxImplementation: Stream called.", "samples", len(samples))
 	}
 
 	j.mutex.Lock()
@@ -418,7 +540,7 @@ func (j *jukeboxImplementation) Stream(samples [][2]float64) (n int, ok bool) {
 		if debugStream {
 			slog.Debug("jukeboxImplementation: starting next stream.")
 		}
-		err := j.Next()
+		err := j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, 1)
 		if err != nil {
 			slog.Error("jukeboxImplementation: error starting next stream.", "error", err)
 			return 0, false

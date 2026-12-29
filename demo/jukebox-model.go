@@ -10,7 +10,7 @@ type JukeboxModel struct {
 	IsPlaying            bool
 	CurrentQueuePosition int
 	QueueLength          int
-	Queue                []simpledj.LibraryEntry
+	Queue                []simpledj.JukeboxEntry
 	CurrentSongTitle     string
 	CurrentPosition      time.Duration
 	CurrentLength        time.Duration
