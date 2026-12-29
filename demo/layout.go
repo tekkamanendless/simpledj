@@ -3,6 +3,7 @@ package demo
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,6 +32,34 @@ type Layout struct {
 var _ router.Layout = (*Layout)(nil)
 var _ app.Mounter = (*Layout)(nil)
 
+func (c *Layout) refreshModel(ctx context.Context) {
+	{
+		var status api.StatusOutput
+		err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
+		} else {
+			jukeboxModel.IsPlaying = status.IsPlaying
+			jukeboxModel.CurrentQueuePosition = status.CurrentQueuePosition
+			jukeboxModel.QueueLength = status.QueueLength
+			jukeboxModel.CurrentSongTitle = status.CurrentSongTitle
+			jukeboxModel.CurrentPosition = status.CurrentPosition
+			jukeboxModel.CurrentLength = status.CurrentLength
+			jukeboxModel.Volume = status.Volume
+			jukeboxModel.Speed = status.Speed
+		}
+
+		var queueOutput api.QueueOutput
+		err = c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/queue", nil, &queueOutput)
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to get jukebox queue.", "err", err)
+		} else {
+			jukeboxModel.Queue = queueOutput.Queue
+		}
+		jukeboxModel.Queue = queueOutput.Queue
+	}
+}
+
 func (c *Layout) OnMount(ctx app.Context) {
 	slog.InfoContext(ctx.Context, "Layout: OnMount")
 
@@ -42,22 +71,7 @@ func (c *Layout) OnMount(ctx app.Context) {
 	{
 		c.restClient = restapiclient.New(restapiclient.OptionBaseURL(app.Getenv("SERVER_URL")))
 
-		{
-			var status api.StatusOutput
-			err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
-			if err != nil {
-				slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
-			} else {
-				jukeboxModel.IsPlaying = status.IsPlaying
-				jukeboxModel.CurrentQueuePosition = status.CurrentQueuePosition
-				jukeboxModel.QueueLength = status.QueueLength
-				jukeboxModel.CurrentSongTitle = status.CurrentSongTitle
-				jukeboxModel.CurrentPosition = status.CurrentPosition
-				jukeboxModel.CurrentLength = status.CurrentLength
-				jukeboxModel.Volume = status.Volume
-				jukeboxModel.Speed = status.Speed
-			}
-		}
+		c.refreshModel(ctx)
 
 		go func() {
 			sseClient := sse.Client{
@@ -95,6 +109,15 @@ func (c *Layout) OnMount(ctx app.Context) {
 							jukeboxModel.QueueLength = int(tag.Value.(float64))
 						}
 					}
+
+					var queueOutput api.QueueOutput
+					err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/queue", nil, &queueOutput)
+					if err != nil {
+						slog.ErrorContext(ctx, "Failed to get jukebox queue.", "err", err)
+					} else {
+						jukeboxModel.Queue = queueOutput.Queue
+					}
+					jukeboxModel.Queue = queueOutput.Queue
 				case simpledj.EventSongChanged:
 					for _, tag := range jukeboxEvent.Tags {
 						switch tag.Name {
@@ -123,22 +146,7 @@ func (c *Layout) OnMount(ctx app.Context) {
 				}
 
 				if eventCount%200 == 0 {
-					{
-						var status api.StatusOutput
-						err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
-						if err != nil {
-							slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
-						} else {
-							jukeboxModel.IsPlaying = status.IsPlaying
-							jukeboxModel.CurrentQueuePosition = status.CurrentQueuePosition
-							jukeboxModel.QueueLength = status.QueueLength
-							jukeboxModel.CurrentSongTitle = status.CurrentSongTitle
-							jukeboxModel.CurrentPosition = status.CurrentPosition
-							jukeboxModel.CurrentLength = status.CurrentLength
-							jukeboxModel.Volume = status.Volume
-							jukeboxModel.Speed = status.Speed
-						}
-					}
+					c.refreshModel(ctx)
 				}
 				eventCount++
 
@@ -252,6 +260,17 @@ func (c *Layout) Render() app.UI {
 								Class("jukebox-progress-bar__duration").
 								Style("text-align", "left").
 								Text((jukeboxModel.CurrentPosition-jukeboxModel.CurrentLength).String()),
+						),
+					app.Div().
+						Class("jukebox-queue-progress-bar").
+						Body(
+							app.Span().
+								Text(func() string {
+									if jukeboxModel.CurrentQueuePosition < 0 {
+										return fmt.Sprintf("%d songs", jukeboxModel.QueueLength)
+									}
+									return fmt.Sprintf("%d / %d songs", jukeboxModel.CurrentQueuePosition+1, jukeboxModel.QueueLength)
+								}()),
 						),
 				),
 		).

@@ -1,11 +1,16 @@
 package demo
 
-import "time"
+import (
+	"time"
+
+	"github.com/tekkamanendless/simpledj"
+)
 
 type JukeboxModel struct {
 	IsPlaying            bool
 	CurrentQueuePosition int
 	QueueLength          int
+	Queue                []simpledj.LibraryEntry
 	CurrentSongTitle     string
 	CurrentPosition      time.Duration
 	CurrentLength        time.Duration

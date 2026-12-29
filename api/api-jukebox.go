@@ -151,3 +151,17 @@ func (m *APIJukebox) Skip(ctx context.Context, meta SkipMeta) error {
 	}
 	return nil
 }
+
+type QueueMeta struct {
+	restfulwrapper.HTTPMethodGET
+	_ string `api:"httppath:/queue"`
+}
+
+type QueueOutput struct {
+	Queue []simpledj.LibraryEntry `json:"queue"`
+}
+
+func (m *APIJukebox) Queue(ctx context.Context, meta QueueMeta) (output QueueOutput, err error) {
+	output.Queue = m.Jukebox.Queue()
+	return output, nil
+}

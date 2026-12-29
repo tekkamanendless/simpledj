@@ -3,20 +3,20 @@ package simpledj
 import "time"
 
 type LibraryEntry struct {
-	Path     string
-	Title    string
-	Tags     []string
-	BPM      []uint
-	Duration time.Duration
+	Path     string        `json:"path"`
+	Title    string        `json:"title"`
+	Tags     []string      `json:"tags"`
+	BPM      []uint        `json:"bpm"`
+	Duration time.Duration `json:"duration"`
 }
 
 type SearchInput struct {
-	Query       string
-	Tags        []string
-	MinBPM      uint
-	MaxBPM      uint
-	MinDuration time.Duration
-	MaxDuration time.Duration
+	Query       string        `json:"query"`
+	Tags        []string      `json:"tags"`
+	MinBPM      uint          `json:"min_bpm"`
+	MaxBPM      uint          `json:"max_bpm"`
+	MinDuration time.Duration `json:"min_duration"`
+	MaxDuration time.Duration `json:"max_duration"`
 }
 
 type Library interface {
