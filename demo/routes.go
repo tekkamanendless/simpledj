@@ -35,6 +35,16 @@ func Routes() []router.Route {
 						return &JukeboxPage{}
 					},
 				},
+				{
+					Path: "/library",
+					Meta: map[string]string{
+						blazar.RouteMetaTitle: "Library",
+						blazar.RouteMetaIcon:  tabler.IconOutlineLibrary,
+					},
+					Component: func() app.Composer {
+						return &LibraryPage{}
+					},
+				},
 			},
 		},
 	}
