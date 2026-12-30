@@ -141,8 +141,10 @@ func NewLibrary(config LibraryConfig) (Library, error) {
 			Title: filepath.Base(file),
 		}
 
+		title := entry.Title
+		title = strings.TrimSuffix(title, filepath.Ext(title))
 		{
-			durationString := filepath.Ext(strings.TrimSuffix(file, filepath.Ext(file)))
+			durationString := filepath.Ext(title)
 			if strings.HasPrefix(durationString, ".") {
 				durationString = durationString[1:]
 
@@ -152,6 +154,7 @@ func NewLibrary(config LibraryConfig) (Library, error) {
 					slog.DebugContext(context.Background(), "Failed to parse duration.", "file", file, "err", err)
 				} else {
 					entry.Duration = duration
+					title = strings.TrimSuffix(title, filepath.Ext(title))
 				}
 			}
 		}
@@ -184,6 +187,8 @@ func NewLibrary(config LibraryConfig) (Library, error) {
 				}
 			}
 		}
+
+		entry.Title = title
 
 		slices.Sort(entry.BPM)
 		entry.BPM = slices.Compact(entry.BPM)

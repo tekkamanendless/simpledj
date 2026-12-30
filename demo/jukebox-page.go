@@ -12,9 +12,6 @@ import (
 
 type JukeboxPage struct {
 	app.Compo
-
-	currentQueuePosition int
-	queue                []simpledj.JukeboxEntry
 }
 
 func (c *JukeboxPage) OnMount(ctx app.Context) {
@@ -22,9 +19,6 @@ func (c *JukeboxPage) OnMount(ctx app.Context) {
 
 	ctx.Handle("jukebox-model-updated", func(ctx app.Context, a app.Action) {
 		slog.InfoContext(ctx.Context, "JukeboxPage: jukebox-model-updated")
-
-		c.currentQueuePosition = jukeboxModel.CurrentQueuePosition
-		c.queue = jukeboxModel.Queue
 
 		ctx.Update()
 	})
@@ -83,6 +77,6 @@ func (c *JukeboxPage) Render() app.UI {
 				RowIDFunction(func(item simpledj.JukeboxEntry) string {
 					return item.Path
 				}).
-				Rows(c.queue),
+				Rows(jukeboxModel.Queue),
 		)
 }

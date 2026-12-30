@@ -241,7 +241,9 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 				j.queue[j.currentQueuePosition].IsBroken = true
 				return fmt.Errorf("error loading song: %w", err)
 			}
-			j.queue[originalQueuePosition].IsPlaying = false
+			if originalQueuePosition >= 0 {
+				j.queue[originalQueuePosition].IsPlaying = false
+			}
 			j.queue[j.currentQueuePosition].IsPlaying = true
 
 			j.notifyEvent(EventQueueChanged,
@@ -268,8 +270,11 @@ func (j *jukeboxImplementation) Previous() error {
 
 	slog.Info("jukeboxImplementation: Previous called.", "currentQueuePosition", j.currentQueuePosition)
 
-	if j.currentQueuePosition <= 0 {
-		return errors.New("no previous song")
+	if j.currentQueuePosition < 0 {
+		return j.unsafeSetCurrentQueuePosition(0, 0)
+	}
+	if j.currentQueuePosition == 0 {
+		return fmt.Errorf("no previous song")
 	}
 
 	return j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, -1)
@@ -281,6 +286,9 @@ func (j *jukeboxImplementation) Next() error {
 
 	slog.Info("jukeboxImplementation: Next called.", "currentQueuePosition", j.currentQueuePosition)
 
+	if j.currentQueuePosition < 0 {
+		return j.unsafeSetCurrentQueuePosition(0, 0)
+	}
 	if j.currentQueuePosition >= len(j.queue)-1 {
 		return errors.New("no next song")
 	}
