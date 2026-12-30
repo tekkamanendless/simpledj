@@ -2,14 +2,12 @@ package demo
 
 import (
 	"log/slog"
-	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-app-blazar/blazar/blazar"
 	"github.com/maxence-charriere/go-app/v11/pkg/app"
 	"github.com/tekkamanendless/simpledj"
-	"github.com/tekkamanendless/simpledj/api"
 )
 
 type LibraryPage struct {
@@ -21,12 +19,11 @@ type LibraryPage struct {
 func (c *LibraryPage) OnMount(ctx app.Context) {
 	slog.InfoContext(ctx.Context, "LibraryPage: OnMount")
 
-	var output api.SongsOutput
-	err := globalRestClient.Do(ctx.Context, http.MethodGet, "/api/v1/library/songs", nil, &output)
+	songs, err := globalClient.Library().GetSongs(ctx.Context)
 	if err != nil {
 		slog.ErrorContext(ctx.Context, "Failed to get library songs.", "err", err)
 	} else {
-		c.libraryEntries = output.Songs
+		c.libraryEntries = songs
 	}
 }
 
