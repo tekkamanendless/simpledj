@@ -3,6 +3,7 @@ package demo
 import (
 	"time"
 
+	"github.com/tekkamanendless/restapiclient"
 	"github.com/tekkamanendless/simpledj"
 )
 
@@ -19,3 +20,5 @@ type JukeboxModel struct {
 }
 
 var jukeboxModel = &JukeboxModel{}
+
+var globalRestClient restapiclient.Client

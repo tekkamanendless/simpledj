@@ -165,6 +165,9 @@ func main() {
 					Jukebox: api.APIJukebox{
 						Jukebox: jukebox,
 					},
+					Library: api.APILibrary{
+						Library: library,
+					},
 				})
 			}
 

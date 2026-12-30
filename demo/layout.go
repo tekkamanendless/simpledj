@@ -25,8 +25,6 @@ import (
 type Layout struct {
 	app.Compo
 	router.LayoutComponent
-
-	restClient restapiclient.Client
 }
 
 var _ router.Layout = (*Layout)(nil)
@@ -35,7 +33,7 @@ var _ app.Mounter = (*Layout)(nil)
 func (c *Layout) refreshModel(ctx context.Context) {
 	{
 		var status api.StatusOutput
-		err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
+		err := globalRestClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/status", nil, &status)
 		if err != nil {
 			slog.ErrorContext(ctx, "Failed to get jukebox status.", "err", err)
 		} else {
@@ -50,7 +48,7 @@ func (c *Layout) refreshModel(ctx context.Context) {
 		}
 
 		var queueOutput api.QueueOutput
-		err = c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/queue", nil, &queueOutput)
+		err = globalRestClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/queue", nil, &queueOutput)
 		if err != nil {
 			slog.ErrorContext(ctx, "Failed to get jukebox queue.", "err", err)
 		} else {
@@ -63,7 +61,7 @@ func (c *Layout) refreshModel(ctx context.Context) {
 func (c *Layout) OnMount(ctx app.Context) {
 	slog.InfoContext(ctx.Context, "Layout: OnMount")
 
-	c.restClient = restapiclient.New(restapiclient.OptionBaseURL(app.Getenv("SERVER_URL")))
+	globalRestClient = restapiclient.New(restapiclient.OptionBaseURL(app.Getenv("SERVER_URL")))
 
 	ctx.Handle("jukebox-model-updated", func(ctx app.Context, a app.Action) {
 		slog.InfoContext(ctx.Context, "Layout: jukebox-model-updated")
@@ -122,7 +120,7 @@ func (c *Layout) OnMount(ctx app.Context) {
 					}
 
 					var queueOutput api.QueueOutput
-					err := c.restClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/queue", nil, &queueOutput)
+					err := globalRestClient.Do(ctx, http.MethodGet, "/api/v1/jukebox/queue", nil, &queueOutput)
 					if err != nil {
 						slog.ErrorContext(ctx, "Failed to get jukebox queue.", "err", err)
 					} else {
@@ -211,14 +209,14 @@ func (c *Layout) Render() app.UI {
 								Round(true).
 								Disabled(jukeboxModel.QueueLength == 0 || jukeboxModel.CurrentQueuePosition == 0).
 								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
-									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/previous", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									globalRestClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/previous", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 							blazar.Button().
 								Style("font-size", "1.5em").
 								Icon(tabler.IconOutlinePlayerTrackPrev).
 								Round(true).
 								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
-									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/skip?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									globalRestClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/skip?duration=-10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 							blazar.Button().
 								Style("font-size", "2em").
@@ -231,9 +229,9 @@ func (c *Layout) Render() app.UI {
 								Round(true).
 								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
 									if jukeboxModel.IsPlaying {
-										c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/pause", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+										globalRestClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/pause", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 									} else {
-										c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/play", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+										globalRestClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/play", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 									}
 								}),
 							blazar.Button().
@@ -241,7 +239,7 @@ func (c *Layout) Render() app.UI {
 								Icon(tabler.IconOutlinePlayerTrackNext).
 								Round(true).
 								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
-									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/skip?duration=10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									globalRestClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/skip?duration=10s", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 							blazar.Button().
 								Style("font-size", "1em").
@@ -249,7 +247,7 @@ func (c *Layout) Render() app.UI {
 								Round(true).
 								Disabled(jukeboxModel.QueueLength == 0 || jukeboxModel.CurrentQueuePosition == jukeboxModel.QueueLength-1).
 								OnClick(func(ctx app.Context, e htmlevent.MouseEvent) {
-									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/next", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									globalRestClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/next", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 						),
 					app.Div().
@@ -274,7 +272,7 @@ func (c *Layout) Render() app.UI {
 									}
 									newPosition := time.Duration(intValue) * time.Second
 									slog.Info("Progress bar changed", "newPosition", newPosition)
-									c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?position="+newPosition.String(), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+									globalRestClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/seek?position="+newPosition.String(), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 								}),
 							app.Span().
 								Class("jukebox-progress-bar__duration").
