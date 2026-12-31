@@ -174,6 +174,8 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 		} else {
 			j.unsafeSetCurrentQueuePosition(0, newQueuePosition)
 		}
+	} else if index == newQueuePosition {
+		j.unsafeSetCurrentQueuePosition(0, newQueuePosition)
 	}
 
 	j.notifyEvent(EventQueueChanged,
@@ -233,7 +235,8 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 	}
 
 	j.currentQueuePosition = position
-	if originalQueuePosition != j.currentQueuePosition {
+	//if originalQueuePosition != j.currentQueuePosition {
+	{
 		if j.currentQueuePosition < 0 {
 			j.notifyEvent(EventSongChanged,
 				EventTag{Name: "position", Value: j.currentQueuePosition},

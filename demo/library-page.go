@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/go-app-blazar/blazar/blazar"
+	"github.com/go-app-blazar/tabler-font"
 	"github.com/maxence-charriere/go-app/v11/pkg/app"
 	"github.com/tekkamanendless/simpledj"
 )
@@ -78,6 +79,14 @@ func (c *LibraryPage) Render() app.UI {
 					return item.Path
 				}).
 				Rows(c.libraryEntries).
+				RowAction(
+					blazar.RowAction[simpledj.LibraryEntry]{
+						Icon: tabler.IconOutlinePlaylistAdd,
+						Function: func(ctx app.Context, item simpledj.LibraryEntry) {
+							globalClient.Jukebox().AddToQueue(ctx, []simpledj.LibraryEntry{item})
+						},
+					},
+				).
 				PageSize(50),
 		)
 }

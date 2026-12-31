@@ -87,6 +87,13 @@ func (c *JukeboxPage) Render() app.UI {
 							globalClient.Jukebox().Play(ctx)
 						},
 					},
+					blazar.RowAction[simpledj.JukeboxEntry]{
+						Icon:  tabler.IconOutlineTrash,
+						Color: "red",
+						Function: func(ctx app.Context, item simpledj.JukeboxEntry) {
+							globalClient.Jukebox().RemoveFromQueue(ctx, item.Index)
+						},
+					},
 				),
 		)
 }

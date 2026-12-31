@@ -60,3 +60,11 @@ func (c *DJClientJukebox) Previous(ctx context.Context) error {
 func (c *DJClientJukebox) SetCurrentQueuePosition(ctx context.Context, position int) error {
 	return c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/set-current-queue-position?position="+strconv.Itoa(position), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 }
+
+func (c *DJClientJukebox) AddToQueue(ctx context.Context, entries []simpledj.LibraryEntry) error {
+	return c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/add-to-queue", entries, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+}
+
+func (c *DJClientJukebox) RemoveFromQueue(ctx context.Context, index int) error {
+	return c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/remove-from-queue?position="+strconv.Itoa(index), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+}

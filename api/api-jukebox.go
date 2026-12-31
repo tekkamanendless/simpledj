@@ -173,3 +173,31 @@ func (m *APIJukebox) SetCurrentQueuePosition(ctx context.Context, meta SetCurren
 	}
 	return nil
 }
+
+type AddToQueueMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_       string                  `api:"httppath:/add-to-queue"`
+	Entries []simpledj.LibraryEntry `api:"body"`
+}
+
+func (m *APIJukebox) AddToQueue(ctx context.Context, meta AddToQueueMeta) error {
+	err := m.Jukebox.AddToQueue(meta.Entries...)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type RemoveFromQueueMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_        string `api:"httppath:/remove-from-queue"`
+	Position int    `api:"query:position"`
+}
+
+func (m *APIJukebox) RemoveFromQueue(ctx context.Context, meta RemoveFromQueueMeta) error {
+	err := m.Jukebox.RemoveFromQueue(meta.Position)
+	if err != nil {
+		return err
+	}
+	return nil
+}
