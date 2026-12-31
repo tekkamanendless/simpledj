@@ -153,13 +153,13 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 		return errors.New("index out of range")
 	}
 
-	originalQueuePosition := j.currentQueuePosition
-	newQueuePosition := originalQueuePosition
+	songChanged := false
 	if index < j.currentQueuePosition {
-		newQueuePosition--
+		j.currentQueuePosition--
 	} else if index == j.currentQueuePosition {
+		songChanged = true
 		if index == len(j.queue)-1 {
-			newQueuePosition = -1
+			j.currentQueuePosition = -1
 		}
 	}
 
@@ -168,14 +168,10 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 		j.queue[i].Index--
 	}
 
-	if newQueuePosition != originalQueuePosition {
-		if newQueuePosition < 0 {
-			j.unsafeSetCurrentQueuePosition(-1, 0)
-		} else {
-			j.unsafeSetCurrentQueuePosition(0, newQueuePosition)
-		}
-	} else if index == newQueuePosition {
-		j.unsafeSetCurrentQueuePosition(0, newQueuePosition)
+	if j.currentQueuePosition < 0 {
+		j.unsafeSetCurrentQueuePosition(-1, 0)
+	} else if songChanged {
+		j.unsafeSetCurrentQueuePosition(0, j.currentQueuePosition)
 	}
 
 	j.notifyEvent(EventQueueChanged,
@@ -238,9 +234,18 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 	//if originalQueuePosition != j.currentQueuePosition {
 	{
 		if j.currentQueuePosition < 0 {
+			j.currentResampleStream = nil
+			j.currentOriginalStream = nil
+			j.currentPosition = 0
+			j.currentLength = 0
+
 			j.notifyEvent(EventSongChanged,
 				EventTag{Name: "position", Value: j.currentQueuePosition},
 				EventTag{Name: "title", Value: ""},
+			)
+			j.notifyEvent(EventPositionChanged,
+				EventTag{Name: "position", Value: 0},
+				EventTag{Name: "length", Value: 0},
 			)
 		} else {
 			err := j.unsafeLoadSongAtCurrentQueuePosition()
@@ -560,10 +565,12 @@ func (j *jukeboxImplementation) Stream(samples [][2]float64) (n int, ok bool) {
 		if debugStream {
 			slog.Debug("jukeboxImplementation: starting next stream.")
 		}
-		err := j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, 1)
-		if err != nil {
-			slog.Error("jukeboxImplementation: error starting next stream.", "error", err)
-			return 0, false
+		if j.currentQueuePosition+1 < len(j.queue) {
+			err := j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, 1)
+			if err != nil {
+				slog.Error("jukeboxImplementation: error starting next stream.", "error", err)
+				return 0, false
+			}
 		}
 		return len(samples), true
 	}
