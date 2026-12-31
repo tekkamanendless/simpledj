@@ -132,6 +132,7 @@ func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
 			Tags:      entry.Tags,
 			BPM:       entry.BPM,
 			Duration:  entry.Duration,
+			Index:     len(j.queue),
 			IsPlaying: false,
 			IsSkipped: false,
 			IsBroken:  false,
@@ -163,6 +164,9 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 	}
 
 	j.queue = slices.Delete(j.queue, index, index+1)
+	for i := index; i < len(j.queue); i++ {
+		j.queue[i].Index--
+	}
 
 	if newQueuePosition != originalQueuePosition {
 		if newQueuePosition < 0 {
@@ -239,17 +243,22 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 			err := j.unsafeLoadSongAtCurrentQueuePosition()
 			if err != nil {
 				j.queue[j.currentQueuePosition].IsBroken = true
-				return fmt.Errorf("error loading song: %w", err)
+			} else {
+				if originalQueuePosition >= 0 {
+					j.queue[originalQueuePosition].IsPlaying = false
+				}
+				j.queue[j.currentQueuePosition].IsPlaying = true
 			}
-			if originalQueuePosition >= 0 {
-				j.queue[originalQueuePosition].IsPlaying = false
-			}
-			j.queue[j.currentQueuePosition].IsPlaying = true
 
 			j.notifyEvent(EventQueueChanged,
 				EventTag{Name: "position", Value: j.currentQueuePosition},
 				EventTag{Name: "length", Value: len(j.queue)},
 			)
+
+			// If the current song is skipped or broken, skip to the next song.
+			if j.queue[j.currentQueuePosition].IsSkipped || j.queue[j.currentQueuePosition].IsBroken {
+				return j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, 1)
+			}
 		}
 	}
 	return nil

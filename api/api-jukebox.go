@@ -52,15 +52,12 @@ type PlayMeta struct {
 
 func (m *APIJukebox) Play(ctx context.Context, meta PlayMeta) error {
 	if !m.Jukebox.IsPaused() {
-		err := m.Jukebox.Pause()
-		if err != nil {
-			return err
-		}
-	} else {
-		err := m.Jukebox.Play()
-		if err != nil {
-			return err
-		}
+		return nil
+	}
+
+	err := m.Jukebox.Play()
+	if err != nil {
+		return err
 	}
 	return nil
 }
@@ -71,16 +68,13 @@ type PauseMeta struct {
 }
 
 func (m *APIJukebox) Pause(ctx context.Context, meta PauseMeta) error {
-	if !m.Jukebox.IsPaused() {
-		err := m.Jukebox.Pause()
-		if err != nil {
-			return err
-		}
-	} else {
-		err := m.Jukebox.Play()
-		if err != nil {
-			return err
-		}
+	if m.Jukebox.IsPaused() {
+		return nil
+	}
+
+	err := m.Jukebox.Pause()
+	if err != nil {
+		return err
 	}
 	return nil
 }
@@ -164,4 +158,18 @@ type QueueOutput struct {
 func (m *APIJukebox) Queue(ctx context.Context, meta QueueMeta) (output QueueOutput, err error) {
 	output.Queue = m.Jukebox.Queue()
 	return output, nil
+}
+
+type SetCurrentQueuePositionMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_        string `api:"httppath:/set-current-queue-position"`
+	Position int    `api:"query:position"`
+}
+
+func (m *APIJukebox) SetCurrentQueuePosition(ctx context.Context, meta SetCurrentQueuePositionMeta) error {
+	err := m.Jukebox.SetCurrentQueuePosition(meta.Position)
+	if err != nil {
+		return err
+	}
+	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/go-app-blazar/blazar/blazar"
+	"github.com/go-app-blazar/tabler-font"
 	"github.com/maxence-charriere/go-app/v11/pkg/app"
 	"github.com/tekkamanendless/simpledj"
 )
@@ -77,6 +78,15 @@ func (c *JukeboxPage) Render() app.UI {
 				RowIDFunction(func(item simpledj.JukeboxEntry) string {
 					return item.Path
 				}).
-				Rows(jukeboxModel.Queue),
+				Rows(jukeboxModel.Queue).
+				RowAction(
+					blazar.RowAction[simpledj.JukeboxEntry]{
+						Icon: tabler.IconOutlinePlayerPlay,
+						Function: func(ctx app.Context, item simpledj.JukeboxEntry) {
+							globalClient.Jukebox().SetCurrentQueuePosition(ctx, item.Index)
+							globalClient.Jukebox().Play(ctx)
+						},
+					},
+				),
 		)
 }

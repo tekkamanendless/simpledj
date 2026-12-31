@@ -3,6 +3,7 @@ package djclient
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/tekkamanendless/restapiclient"
@@ -54,4 +55,8 @@ func (c *DJClientJukebox) Next(ctx context.Context) error {
 
 func (c *DJClientJukebox) Previous(ctx context.Context) error {
 	return c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/previous", nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+}
+
+func (c *DJClientJukebox) SetCurrentQueuePosition(ctx context.Context, position int) error {
+	return c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/set-current-queue-position?position="+strconv.Itoa(position), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 }

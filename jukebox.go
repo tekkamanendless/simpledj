@@ -31,6 +31,8 @@ type Jukebox interface {
 	// CurrentQueuePosition returns the current position in the queue.
 	// If no position has been selected, or if the queue has fully completed, then this will return -1.
 	CurrentQueuePosition() int
+	// SetCurrentQueuePosition sets the current position in the queue.
+	SetCurrentQueuePosition(position int) error
 	// Queue returns a copy of the current queue.
 	Queue() []JukeboxEntry
 
@@ -55,6 +57,7 @@ type JukeboxEntry struct {
 	Duration time.Duration `json:"duration"`
 
 	// These fields are specific to the Jukebox.
+	Index     int  `json:"index"`      // This is the position of the entry in the queue.
 	IsPlaying bool `json:"is_playing"` // Whether the entry is currently playing.
 	IsSkipped bool `json:"is_skipped"` // Whether the entry has been skipped.
 	IsBroken  bool `json:"is_broken"`  // Whether the entry is broken.
