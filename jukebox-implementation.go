@@ -361,7 +361,11 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 			j.currentOriginalStream = nil
 			j.currentPosition = 0
 			j.currentLength = 0
+			j.controller.Paused = true
 
+			j.unsafeNotifyEvent(EventPlayingChanged,
+				EventTag{Name: "playing", Value: !j.controller.Paused},
+			)
 			j.unsafeNotifyEvent(EventSongChanged,
 				EventTag{Name: "position", Value: j.currentQueuePosition},
 				EventTag{Name: "title", Value: ""},
