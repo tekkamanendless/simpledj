@@ -361,7 +361,10 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 			j.currentOriginalStream = nil
 			j.currentPosition = 0
 			j.currentLength = 0
+			speaker.Suspend()
+			speaker.Lock()
 			j.controller.Paused = true
+			speaker.Unlock()
 
 			j.unsafeNotifyEvent(EventPlayingChanged,
 				EventTag{Name: "playing", Value: !j.controller.Paused},
@@ -588,6 +591,7 @@ func (j *jukeboxImplementation) Play() error {
 		return errors.New("jukebox is already running")
 	}
 
+	speaker.Resume()
 	speaker.Lock()
 	j.controller.Paused = false
 	playOnSpeaker := false
@@ -634,6 +638,7 @@ func (j *jukeboxImplementation) Pause() error {
 		return errors.New("jukebox is not running")
 	}
 
+	speaker.Suspend()
 	speaker.Lock()
 	j.controller.Paused = true
 	speaker.Unlock()
@@ -655,6 +660,7 @@ func (j *jukeboxImplementation) Stop() error {
 	}
 	slog.Info("jukeboxImplementation: Stop called.")
 
+	speaker.Suspend()
 	speaker.Lock()
 	j.controller.Paused = true
 	j.controller.Streamer = nil
@@ -681,7 +687,6 @@ func (j *jukeboxImplementation) mainLoop(ctx context.Context) {
 		case <-ctx.Done():
 			slog.Info("jukeboxImplementation: mainLoop: Context is done.", "error", ctx.Err())
 			return
-		default:
 		}
 	}
 

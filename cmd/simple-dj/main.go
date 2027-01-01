@@ -114,7 +114,7 @@ func main() {
 	}
 
 	sampleRate := beep.SampleRate(44100)
-	speaker.Init(sampleRate, sampleRate.N(time.Second/30))
+	speaker.Init(sampleRate, sampleRate.N(time.Second/10))
 
 	jukeboxEvents := make(chan simpledj.Event)
 
