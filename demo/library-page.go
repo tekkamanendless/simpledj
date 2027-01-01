@@ -86,6 +86,19 @@ func (c *LibraryPage) Render() app.UI {
 							globalClient.Jukebox().AddToQueue(ctx, []simpledj.LibraryEntry{item})
 						},
 					},
+					blazar.RowAction[simpledj.LibraryEntry]{
+						Icon: tabler.IconOutlinePlayerSkipForward,
+						Function: func(ctx app.Context, item simpledj.LibraryEntry) {
+							globalClient.Jukebox().AddToQueueNext(ctx, []simpledj.LibraryEntry{item})
+						},
+					},
+					blazar.RowAction[simpledj.LibraryEntry]{
+						Icon: tabler.IconOutlinePlayerPlay,
+						Function: func(ctx app.Context, item simpledj.LibraryEntry) {
+							globalClient.Jukebox().AddToQueueNext(ctx, []simpledj.LibraryEntry{item})
+							globalClient.Jukebox().Next(ctx)
+						},
+					},
 				).
 				PageSize(50),
 		)

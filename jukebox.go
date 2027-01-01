@@ -37,6 +37,8 @@ type Jukebox interface {
 	Queue() []JukeboxEntry
 
 	AddToQueue(entries ...LibraryEntry) error
+	AddToQueueNext(entries ...LibraryEntry) error
+	AddToQueueAt(position int, entries ...LibraryEntry) error
 	RemoveFromQueue(index int) error
 	SkipEntry(index int) error
 	ClearQueue() error

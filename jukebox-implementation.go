@@ -129,13 +129,23 @@ func (j *jukeboxImplementation) unsafeLoadStateFromFile() error {
 	}
 
 	j.queue = state.Queue
+	for i := range j.queue {
+		j.queue[i].Index = i
+		j.queue[i].IsPlaying = false
+		j.queue[i].IsSkipped = false
+		j.queue[i].IsBroken = false
+
+		if j.queue[i].Path == "" {
+			j.queue[i].IsBroken = true
+		}
+	}
 
 	j.unsafeSetCurrentQueuePosition(0, state.CurrentQueuePosition)
 	j.unsafeSeek(state.CurrentPosition)
 
-	j.volume = state.Volume              // TODO: Do this correctly.
-	j.speed = state.Speed                // TODO: Do this correctly.
-	j.controller.Paused = state.IsPaused // TODO: Do this correctly.
+	j.volume = state.Volume // TODO: Do this correctly.
+	j.speed = state.Speed   // TODO: Do this correctly.
+	//j.controller.Paused = state.IsPaused // TODO: Do this correctly.
 	return nil
 }
 
@@ -202,19 +212,52 @@ func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
 
+	return j.unsafeAddToQueueAt(len(j.queue), entries...)
+}
+
+func (j *jukeboxImplementation) AddToQueueNext(entries ...LibraryEntry) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	return j.unsafeAddToQueueAt(j.currentQueuePosition+1, entries...)
+}
+
+func (j *jukeboxImplementation) AddToQueueAt(position int, entries ...LibraryEntry) error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	return j.unsafeAddToQueueAt(position, entries...)
+}
+
+func (j *jukeboxImplementation) unsafeAddToQueueAt(position int, entries ...LibraryEntry) error {
+	if position < 0 || position > len(j.queue) {
+		return errors.New("position out of range")
+	}
+
+	newQueue := make([]JukeboxEntry, 0, len(j.queue)+len(entries))
+	newQueue = append(newQueue, j.queue[:position]...)
 	for _, entry := range entries {
-		j.queue = append(j.queue, JukeboxEntry{
+		newQueue = append(newQueue, JukeboxEntry{
 			Path:      entry.Path,
 			Title:     entry.Title,
 			Tags:      entry.Tags,
 			BPM:       entry.BPM,
 			Duration:  entry.Duration,
-			Index:     len(j.queue),
+			Index:     len(newQueue),
 			IsPlaying: false,
 			IsSkipped: false,
 			IsBroken:  false,
 		})
 	}
+	newQueue = append(newQueue, j.queue[position:]...)
+	for i := range newQueue {
+		newQueue[i].Index = i
+	}
+	j.queue = newQueue
+	if j.currentQueuePosition >= 0 && j.currentQueuePosition >= position {
+		j.currentQueuePosition += len(entries)
+	}
+
 	j.unsafeNotifyEvent(EventQueueChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},

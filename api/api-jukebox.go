@@ -188,6 +188,20 @@ func (m *APIJukebox) AddToQueue(ctx context.Context, meta AddToQueueMeta) error 
 	return nil
 }
 
+type AddToQueueNextMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_       string                  `api:"httppath:/add-to-queue-next"`
+	Entries []simpledj.LibraryEntry `api:"body"`
+}
+
+func (m *APIJukebox) AddToQueueNext(ctx context.Context, meta AddToQueueNextMeta) error {
+	err := m.Jukebox.AddToQueueNext(meta.Entries...)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 type RemoveFromQueueMeta struct {
 	restfulwrapper.HTTPMethodPOST
 	_        string `api:"httppath:/remove-from-queue"`
