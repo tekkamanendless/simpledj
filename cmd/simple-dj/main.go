@@ -28,6 +28,7 @@ type Args struct {
 	LogLevel       string `arg:"--log-level,-l,env:LOG_LEVEL" default:"info" description:"Log level."`
 	Port           int    `arg:"--port,-p,env:PORT" default:"8080" description:"HTTP port to listen on."`
 	MusicDirectory string `arg:"--music-dir,-m,env:MUSIC_DIR" default:"" description:"Directory to scan for music files."`
+	StateFile      string `arg:"--state-file,-s,env:STATE_FILE" default:"jukebox.json" description:"File to store jukebox state."`
 }
 
 func main() {
@@ -128,7 +129,8 @@ func main() {
 				}
 			}()
 		},
-		Volume: 50,
+		Volume:    50,
+		StateFile: args.StateFile,
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to create jukebox.", "err", err)
@@ -225,7 +227,7 @@ func main() {
 		*/
 	}
 
-	{
+	if false {
 		results, err := library.Search(simpledj.SearchInput{
 			Tags: []string{
 				"West Coast Swing",

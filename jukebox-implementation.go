@@ -3,6 +3,7 @@ package simpledj
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,6 +38,7 @@ const (
 type jukeboxImplementation struct {
 	sampleRate    beep.SampleRate
 	eventCallback func(event string, tags ...EventTag)
+	stateFile     string
 
 	mutex                 sync.Mutex
 	controller            beep.Ctrl
@@ -62,12 +64,14 @@ type JukeboxConfig struct {
 	EventCallback func(event string, tags ...EventTag)
 	Volume        float64
 	Speed         float64
+	StateFile     string
 }
 
 func NewJukebox(config JukeboxConfig) (Jukebox, error) {
 	j := &jukeboxImplementation{
 		sampleRate:    config.SampleRate,
 		eventCallback: config.EventCallback,
+		stateFile:     config.StateFile,
 		controller: beep.Ctrl{
 			Paused: true,
 		},
@@ -85,7 +89,77 @@ func NewJukebox(config JukeboxConfig) (Jukebox, error) {
 		j.speed = 1.0
 	}
 
+	err := j.unsafeLoadStateFromFile()
+	if err != nil {
+		slog.Error("NewJukebox: error loading state from file.", "err", err)
+	}
+
 	return j, nil
+}
+
+type JukeboxState struct {
+	Version string `json:"version"`
+
+	CurrentQueuePosition int            `json:"currentQueuePosition"`
+	CurrentPosition      time.Duration  `json:"currentPosition"`
+	Queue                []JukeboxEntry `json:"queue"`
+	Volume               float64        `json:"volume"`
+	Speed                float64        `json:"speed"`
+	IsPaused             bool           `json:"isPaused"`
+}
+
+func (j *jukeboxImplementation) unsafeLoadStateFromFile() error {
+	if j.stateFile == "" {
+		return nil
+	}
+
+	contents, err := os.ReadFile(j.stateFile)
+	if err != nil {
+		return fmt.Errorf("error reading state file: %w", err)
+	}
+
+	var state JukeboxState
+	err = json.Unmarshal(contents, &state)
+	if err != nil {
+		return fmt.Errorf("error unmarshalling state: %w", err)
+	}
+
+	if state.Version != "1.0" {
+		return fmt.Errorf("unsupported state version: %s", state.Version)
+	}
+
+	j.queue = state.Queue
+
+	j.unsafeSetCurrentQueuePosition(0, state.CurrentQueuePosition)
+	j.unsafeSeek(state.CurrentPosition)
+
+	j.volume = state.Volume              // TODO: Do this correctly.
+	j.speed = state.Speed                // TODO: Do this correctly.
+	j.controller.Paused = state.IsPaused // TODO: Do this correctly.
+	return nil
+}
+
+func (j *jukeboxImplementation) unsafeSaveStateToFile() error {
+	if j.stateFile == "" {
+		return nil
+	}
+
+	state := JukeboxState{
+		Version:              "1.0",
+		CurrentQueuePosition: j.currentQueuePosition,
+		CurrentPosition:      j.currentPosition,
+		Queue:                j.queue,
+		Volume:               j.volume,
+		Speed:                j.speed,
+		IsPaused:             j.controller.Paused,
+	}
+
+	contents, err := json.Marshal(state)
+	if err != nil {
+		return fmt.Errorf("error marshalling state: %w", err)
+	}
+
+	return os.WriteFile(j.stateFile, contents, 0644)
 }
 
 func (j *jukeboxImplementation) CurrentPosition() time.Duration {
@@ -145,6 +219,7 @@ func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
+	j.unsafeSaveStateToFile()
 	return nil
 }
 
@@ -181,7 +256,7 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
-
+	j.unsafeSaveStateToFile()
 	return nil
 }
 
@@ -193,6 +268,7 @@ func (j *jukeboxImplementation) SkipEntry(index int) error {
 		return errors.New("index out of range")
 	}
 	j.queue[index].IsSkipped = true
+	j.unsafeSaveStateToFile()
 	return nil
 }
 
@@ -208,6 +284,7 @@ func (j *jukeboxImplementation) ClearQueue() error {
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
+	j.unsafeSaveStateToFile()
 	return nil
 }
 
@@ -272,6 +349,7 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 			}
 		}
 	}
+	j.unsafeSaveStateToFile()
 	return nil
 }
 
@@ -368,14 +446,20 @@ func (j *jukeboxImplementation) unsafeLoadSongAtCurrentQueuePosition() error {
 }
 
 func (j *jukeboxImplementation) Skip(duration time.Duration) error {
-	// This is a wrapper around Seek; we don't need to lock the mutex.
-	return j.Seek(j.currentPosition + duration)
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
+	return j.unsafeSeek(j.currentPosition + duration)
 }
 
 func (j *jukeboxImplementation) Seek(position time.Duration) error {
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
 
+	return j.unsafeSeek(position)
+}
+
+func (j *jukeboxImplementation) unsafeSeek(position time.Duration) error {
 	if j.currentResampleStream == nil {
 		return errors.New("no song is currently playing")
 	}
