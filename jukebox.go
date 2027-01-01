@@ -40,7 +40,7 @@ type Jukebox interface {
 	AddToQueueNext(entries ...LibraryEntry) error
 	AddToQueueAt(position int, entries ...LibraryEntry) error
 	RemoveFromQueue(index int) error
-	SkipEntry(index int) error
+	SkipQueuePosition(index int) error
 	ClearQueue() error
 
 	Volume() float64

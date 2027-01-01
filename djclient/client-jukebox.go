@@ -72,3 +72,7 @@ func (c *DJClientJukebox) AddToQueueNext(ctx context.Context, entries []simpledj
 func (c *DJClientJukebox) RemoveFromQueue(ctx context.Context, index int) error {
 	return c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/remove-from-queue?position="+strconv.Itoa(index), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
 }
+
+func (c *DJClientJukebox) SkipQueuePosition(ctx context.Context, index int) error {
+	return c.restClient.Do(ctx, http.MethodPost, "/api/v1/jukebox/skip-queue-position?position="+strconv.Itoa(index), nil, nil, restapiclient.OptionHeader("Content-Type", "application/json"))
+}

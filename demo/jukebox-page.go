@@ -45,6 +45,12 @@ func (c *JukeboxPage) Render() app.UI {
 								if item.IsPlaying {
 									return app.B().Text(item.Title)
 								}
+								if item.IsSkipped {
+									return app.Span().Text(item.Title).Style("color", "gray").Style("text-decoration", "line-through")
+								}
+								if item.IsBroken {
+									return app.Span().Text(item.Title).Style("color", "gray")
+								}
 								return item.Title
 							},
 						},
@@ -85,6 +91,13 @@ func (c *JukeboxPage) Render() app.UI {
 						Function: func(ctx app.Context, item simpledj.JukeboxEntry) {
 							globalClient.Jukebox().SetCurrentQueuePosition(ctx, item.Index)
 							globalClient.Jukebox().Play(ctx)
+						},
+					},
+					blazar.RowAction[simpledj.JukeboxEntry]{
+						Icon:  tabler.IconOutlineCancel,
+						Color: "gray",
+						Function: func(ctx app.Context, item simpledj.JukeboxEntry) {
+							globalClient.Jukebox().SkipQueuePosition(ctx, item.Index)
 						},
 					},
 					blazar.RowAction[simpledj.JukeboxEntry]{

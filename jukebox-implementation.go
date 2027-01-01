@@ -132,8 +132,6 @@ func (j *jukeboxImplementation) unsafeLoadStateFromFile() error {
 	for i := range j.queue {
 		j.queue[i].Index = i
 		j.queue[i].IsPlaying = false
-		j.queue[i].IsSkipped = false
-		j.queue[i].IsBroken = false
 
 		if j.queue[i].Path == "" {
 			j.queue[i].IsBroken = true
@@ -303,7 +301,7 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 	return nil
 }
 
-func (j *jukeboxImplementation) SkipEntry(index int) error {
+func (j *jukeboxImplementation) SkipQueuePosition(index int) error {
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
 
@@ -311,6 +309,17 @@ func (j *jukeboxImplementation) SkipEntry(index int) error {
 		return errors.New("index out of range")
 	}
 	j.queue[index].IsSkipped = true
+	if index == j.currentQueuePosition {
+		err := j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, 1)
+		if err != nil {
+			return err
+		}
+	}
+
+	j.unsafeNotifyEvent(EventQueueChanged,
+		EventTag{Name: "position", Value: j.currentQueuePosition},
+		EventTag{Name: "length", Value: len(j.queue)},
+	)
 	j.unsafeSaveStateToFile()
 	return nil
 }
@@ -395,7 +404,7 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 
 			// If the current song is skipped or broken, skip to the next song.
 			if j.queue[j.currentQueuePosition].IsSkipped || j.queue[j.currentQueuePosition].IsBroken {
-				return j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, 1)
+				return j.unsafeSetCurrentQueuePosition(j.currentQueuePosition, amount) // Use "amount" so that we preserve the direction of the move.
 			}
 		}
 	}

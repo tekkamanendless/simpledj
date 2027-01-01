@@ -215,3 +215,17 @@ func (m *APIJukebox) RemoveFromQueue(ctx context.Context, meta RemoveFromQueueMe
 	}
 	return nil
 }
+
+type SkipQueuePositionMeta struct {
+	restfulwrapper.HTTPMethodPOST
+	_        string `api:"httppath:/skip-queue-position"`
+	Position int    `api:"query:position"`
+}
+
+func (m *APIJukebox) SkipQueuePosition(ctx context.Context, meta SkipQueuePositionMeta) error {
+	err := m.Jukebox.SkipQueuePosition(meta.Position)
+	if err != nil {
+		return err
+	}
+	return nil
+}
