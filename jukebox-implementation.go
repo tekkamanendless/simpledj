@@ -110,12 +110,15 @@ func (j *jukeboxImplementation) CurrentQueuePosition() int {
 }
 
 func (j *jukeboxImplementation) Queue() []JukeboxEntry {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	result := make([]JukeboxEntry, len(j.queue))
 	copy(result, j.queue)
 	return result
 }
 
-func (j *jukeboxImplementation) notifyEvent(event string, tags ...EventTag) {
+func (j *jukeboxImplementation) unsafeNotifyEvent(event string, tags ...EventTag) {
 	if j.eventCallback != nil {
 		j.eventCallback(event, tags...)
 	}
@@ -138,7 +141,7 @@ func (j *jukeboxImplementation) AddToQueue(entries ...LibraryEntry) error {
 			IsBroken:  false,
 		})
 	}
-	j.notifyEvent(EventQueueChanged,
+	j.unsafeNotifyEvent(EventQueueChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
@@ -174,7 +177,7 @@ func (j *jukeboxImplementation) RemoveFromQueue(index int) error {
 		j.unsafeSetCurrentQueuePosition(0, j.currentQueuePosition)
 	}
 
-	j.notifyEvent(EventQueueChanged,
+	j.unsafeNotifyEvent(EventQueueChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
@@ -201,7 +204,7 @@ func (j *jukeboxImplementation) ClearQueue() error {
 
 	j.unsafeSetCurrentQueuePosition(-1, 0)
 
-	j.notifyEvent(EventQueueChanged,
+	j.unsafeNotifyEvent(EventQueueChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "length", Value: len(j.queue)},
 	)
@@ -239,11 +242,11 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 			j.currentPosition = 0
 			j.currentLength = 0
 
-			j.notifyEvent(EventSongChanged,
+			j.unsafeNotifyEvent(EventSongChanged,
 				EventTag{Name: "position", Value: j.currentQueuePosition},
 				EventTag{Name: "title", Value: ""},
 			)
-			j.notifyEvent(EventPositionChanged,
+			j.unsafeNotifyEvent(EventPositionChanged,
 				EventTag{Name: "position", Value: 0},
 				EventTag{Name: "length", Value: 0},
 			)
@@ -258,7 +261,7 @@ func (j *jukeboxImplementation) unsafeSetCurrentQueuePosition(offset int, amount
 				j.queue[j.currentQueuePosition].IsPlaying = true
 			}
 
-			j.notifyEvent(EventQueueChanged,
+			j.unsafeNotifyEvent(EventQueueChanged,
 				EventTag{Name: "position", Value: j.currentQueuePosition},
 				EventTag{Name: "length", Value: len(j.queue)},
 			)
@@ -351,11 +354,11 @@ func (j *jukeboxImplementation) unsafeLoadSongAtCurrentQueuePosition() error {
 	j.currentPosition = 0
 	j.currentLength = j.currentOriginalFormat.SampleRate.D(j.currentOriginalStream.Len()).Truncate(time.Second)
 
-	j.notifyEvent(EventSongChanged,
+	j.unsafeNotifyEvent(EventSongChanged,
 		EventTag{Name: "position", Value: j.currentQueuePosition},
 		EventTag{Name: "title", Value: j.queue[j.currentQueuePosition].Title},
 	)
-	j.notifyEvent(EventPositionChanged,
+	j.unsafeNotifyEvent(EventPositionChanged,
 		EventTag{Name: "position", Value: j.currentPosition},
 		EventTag{Name: "length", Value: j.currentLength},
 	)
@@ -365,6 +368,7 @@ func (j *jukeboxImplementation) unsafeLoadSongAtCurrentQueuePosition() error {
 }
 
 func (j *jukeboxImplementation) Skip(duration time.Duration) error {
+	// This is a wrapper around Seek; we don't need to lock the mutex.
 	return j.Seek(j.currentPosition + duration)
 }
 
@@ -398,7 +402,7 @@ func (j *jukeboxImplementation) Seek(position time.Duration) error {
 	j.currentPosition = j.currentOriginalFormat.SampleRate.D(desiredPosition).Truncate(time.Second)
 	slog.Debug("jukeboxImplementation: currentDuration.", "duration", j.currentPosition)
 
-	j.notifyEvent(EventPositionChanged,
+	j.unsafeNotifyEvent(EventPositionChanged,
 		EventTag{Name: "position", Value: j.currentPosition},
 		EventTag{Name: "length", Value: j.currentLength},
 	)
@@ -407,6 +411,9 @@ func (j *jukeboxImplementation) Seek(position time.Duration) error {
 }
 
 func (j *jukeboxImplementation) Volume() float64 {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	return j.volume
 }
 
@@ -419,6 +426,9 @@ func (j *jukeboxImplementation) SetVolume(volume float64) error {
 }
 
 func (j *jukeboxImplementation) Speed() float64 {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	return j.speed
 }
 
@@ -431,6 +441,9 @@ func (j *jukeboxImplementation) SetSpeed(speed float64) error {
 }
 
 func (j *jukeboxImplementation) IsPaused() bool {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	return j.controller.Paused
 }
 
@@ -467,7 +480,7 @@ func (j *jukeboxImplementation) Play() error {
 		slog.Info("jukeboxImplementation: Play: Playing on speaker complete.")
 	}
 
-	j.notifyEvent(EventPlayingChanged,
+	j.unsafeNotifyEvent(EventPlayingChanged,
 		EventTag{Name: "playing", Value: !j.controller.Paused},
 	)
 
@@ -494,7 +507,7 @@ func (j *jukeboxImplementation) Pause() error {
 	j.controller.Paused = true
 	speaker.Unlock()
 
-	j.notifyEvent(EventPlayingChanged,
+	j.unsafeNotifyEvent(EventPlayingChanged,
 		EventTag{Name: "playing", Value: !j.controller.Paused},
 	)
 
@@ -520,7 +533,7 @@ func (j *jukeboxImplementation) Stop() error {
 	}
 	speaker.Unlock()
 
-	j.notifyEvent(EventPlayingChanged,
+	j.unsafeNotifyEvent(EventPlayingChanged,
 		EventTag{Name: "playing", Value: !j.controller.Paused},
 	)
 
@@ -528,12 +541,20 @@ func (j *jukeboxImplementation) Stop() error {
 	return nil
 }
 
+// TODO: We can probably get rid of this entirely, but I want to leave it here for a little bit longer in case it's relevant.
 func (j *jukeboxImplementation) mainLoop(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-		return
-	default:
+	slog.Info("jukeboxImplementation: mainLoop: Started.")
+
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			slog.Info("jukeboxImplementation: mainLoop: Context is done.", "error", ctx.Err())
+			return
+		default:
+		}
 	}
+
+	slog.Info("jukeboxImplementation: mainLoop: Done.")
 }
 
 var _ beep.Streamer = (*jukeboxImplementation)(nil)
@@ -586,7 +607,7 @@ func (j *jukeboxImplementation) Stream(samples [][2]float64) (n int, ok bool) {
 	previousDuration := j.currentPosition
 	j.currentPosition = j.currentOriginalFormat.SampleRate.D(j.currentOriginalStream.Position()).Truncate(time.Second)
 	if previousDuration != j.currentPosition {
-		j.notifyEvent(EventPositionChanged,
+		j.unsafeNotifyEvent(EventPositionChanged,
 			EventTag{Name: "position", Value: j.currentPosition},
 			EventTag{Name: "length", Value: j.currentLength},
 		)
@@ -615,6 +636,9 @@ func (j *jukeboxImplementation) Stream(samples [][2]float64) (n int, ok bool) {
 }
 
 func (j *jukeboxImplementation) Err() error {
+	j.mutex.Lock()
+	defer j.mutex.Unlock()
+
 	if j.currentResampleStream == nil {
 		if debugStream {
 			slog.Debug("jukeboxImplementation: streamer is nil.")
